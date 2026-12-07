@@ -13,6 +13,26 @@ import { SidebarSettingsForm } from "../common/SidebarSettingsForm";
 // Full patch notes history, most recent first. Keep in sync with Patch notes.md.
 const PATCH_NOTES = [
   {
+    version: "1.7.6",
+    items: [
+      "Amble's styles are now stored in a stylesheet instead of being embedded in the application code, to improve load speed and efficiency. Four unused style rules were also removed.",
+      "The **Tools**, **Taxes**, and **More** sections and the Dashboard charts are now loaded when they are first needed instead of at startup, to reduce the initial load size and speed up launch.",
+      "Budget category **Spent** values and account balances are now calculated with one pass through the user's transactions instead of a separate pass for every category row or account.",
+      "Money and date values now use one formatter instead of setting up a new formatter for every value.",
+      "Hidden Dashboard widgets no longer perform any work, and unchanged data is no longer recalculated on every Dashboard redraw.",
+      "The **Income vs. expenses trend** widget now uses a single pass instead of one for each month, the **Recent transactions** widget now finds the newest transactions in a single pass instead of sorting every transaction, and the **Net worth trend** widget now calculates its values more efficiently.",
+      "The **Status** page now uses the same \"last 30 days by category\" data as the Dashboard, and looks up categories from a table built once instead of searching the full category list for every transaction.",
+      "Saving now waits 300 ms after a change before writing to disk, and any changes made in that time are combined into a single write. Closing or minimizing the window still saves immediately.",
+      "Database size is now only calculated when **More** is open and when the data changes, instead of being recalculated on every redraw of the app, even when out of view.",
+      "Repeating bills now jump to the latest iteration instead of walking through every step.",
+      "The transaction window now uses a simplified calculation for the \"remaining in category\" preview, to avoid extra passes through the user's transactions.",
+      "Several lookups are now built once instead of on every keystroke or redraw: bills now look up accounts, categories, and transactions directly by ID, CSV exports look up account and category names from tables, budget search uses searchable text built once, the \"transaction\" income type in budgets uses a list built once, and the sidebar list is built once.",
+      "Fixed a bug causing keyboard shortcuts to use old data, and pressing Escape now closes the **Status** page's customize menu.",
+      "The Dashboard now uses the user's chosen currency, and the **Status** page now always remembers the user's preference between budget and last 30 days.",
+      "Removed dead code, functions, imports, and leftover variables, and merged duplicate code into shared functions and common resources.",
+    ],
+  },
+  {
     version: "1.7.5",
     items: [
       "Added the **Taxes** sidebar tab, a searchable guide to common IRS forms.",
