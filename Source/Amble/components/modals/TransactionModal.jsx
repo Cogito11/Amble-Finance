@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Trash2
 } from "lucide-react";
@@ -8,6 +8,7 @@ import { checkTransactionForm } from "../../state/inputs";
 import { categoryIncome, categorySpend } from "../../state/categories";
 import { isValidDateStr, todayStr } from "../../utils/dates";
 import { fmt } from "../../utils/format";
+import { fromCents, toCents } from "../../utils/money";
 import { blurOnWheel, uid } from "../../utils/misc";
 
 /* ---------------------------------- modals ---------------------------------- */
@@ -98,21 +99,19 @@ export function TransactionModal({ initial, accounts, categories, budgets, trans
 
   const isIncomeCategory = selectedCategory && selectedCategory.type === "income";
 
-  // A live preview of the full transactions list with this transaction's current
-  // (possibly unsaved) type/date/amount/category swapped in - used below so
-  // categorySpend/categoryIncome apply their real date-window rules to it exactly
-  // like they would to any other transaction. Previously the preview always forced
-  // this transaction's amount into the total regardless of its own date, which for
-  // a rolling-30-day category (no time frame on the owning budget, or a general
-  // category) made an old transaction look like the only entry in the category -
-  // its amount got force-counted even though its own date would normally have
-  // excluded it from that same rolling window.
-  const previewTransactions = (() => {
+  // A live preview of a category's total with this transaction's current (possibly unsaved) type/date/amount
+  // swapped in, so the number follows whatever is typed. Spending adds up transaction by transaction, so the
+  // preview is the total of every OTHER transaction (worked out once and remembered while this dialog is open)
+  // plus whatever the draft on its own contributes - using the very same categorySpend/categoryIncome rules, so
+  // an old-dated draft is excluded from a rolling-30-day category just like any other old transaction.
+  // (It used to copy the entire transaction list and re-total it on every keystroke.)
+  const otherTransactions = useMemo(() => transactions.filter((t) => t.id !== initial.id), [transactions, initial.id]);
+  const draftTransactions = (() => {
     const typedAmount = parseFloat(amount);
-    if (!(typedAmount > 0)) return transactions.filter((t) => t.id !== initial.id);
-    const draft = { id: initial.id || "__draft__", type, date, amount: typedAmount, categoryId: categoryId || null };
-    return [...transactions.filter((t) => t.id !== initial.id), draft];
+    if (!(typedAmount > 0)) return [];
+    return [{ id: initial.id || "__draft__", type, date, amount: typedAmount, categoryId: categoryId || null }];
   })();
+  const previewTotal = (totalOf) => fromCents(toCents(totalOf(selectedCategory, otherTransactions, budgets, categories)) + toCents(totalOf(selectedCategory, draftTransactions, budgets, categories)));
 
   // Status line shown above the footer: the remaining balance for whichever category
   // (or, if picked, its specific sub-expense) is currently selected - not just its
@@ -120,7 +119,7 @@ export function TransactionModal({ initial, accounts, categories, budgets, trans
   // in the form, so the number updates as the user adjusts date/amount/type.
   const categoryStatus = (() => {
     if (!selectedCategory || type === "income" || isIncomeCategory) return null;
-    const spent = categorySpend(selectedCategory, previewTransactions, budgets, categories);
+    const spent = previewTotal(categorySpend);
     const hasLimit = (selectedCategory.limit || 0) > 0;
     return {
       name: selectedCategory.name,
@@ -136,7 +135,7 @@ export function TransactionModal({ initial, accounts, categories, budgets, trans
   // income entries don't carry a limit the way expense categories can.
   const incomeCategoryStatus = (() => {
     if (!selectedCategory || !isIncomeCategory) return null;
-    const tracked = categoryIncome(selectedCategory, previewTransactions, budgets, categories);
+    const tracked = previewTotal(categoryIncome);
     return { name: selectedCategory.name, tracked };
   })();
 

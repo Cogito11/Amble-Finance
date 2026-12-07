@@ -31,6 +31,34 @@ export function computeBalance(account, transactions) {
   return fromCents(cents);
 }
 
+// The balance of every account at once, from ONE pass over the transactions (computeBalance for each account
+// walks the whole list per account). Same rules, same exact-cents result; returns { [accountId]: balance }.
+export function computeBalances(accounts, transactions) {
+  const cents = accounts.map((a) => toCents(a.startingBalance));
+  // Account id -> position(s) in `accounts`. Normally one; a damaged file that repeats an id gives every
+  // account carrying it the transaction, exactly as computeBalance does for each of them.
+  const slots = new Map();
+  accounts.forEach((a, i) => {
+    const list = slots.get(a.id);
+    if (list) list.push(i); else slots.set(a.id, [i]);
+  });
+  const add = (accountId, delta) => {
+    const list = slots.get(accountId);
+    if (list) for (const i of list) cents[i] += delta;
+  };
+  for (const t of transactions) {
+    if (t.type === "income") add(t.accountId, toCents(t.amount));
+    else if (t.type === "expense") add(t.accountId, -toCents(t.amount));
+    else if (t.type === "transfer") {
+      add(t.accountId, -toCents(t.amount));
+      add(t.toAccountId, toCents(t.amount));
+    }
+  }
+  const result = {};
+  accounts.forEach((a, i) => { result[a.id] = fromCents(cents[i]); });
+  return result;
+}
+
 /* ---------------------------------- accounts view ---------------------------------- */
 // One-time upgrade path for accounts saved before the `order` field existed.
 // Accounts have no dateCreated to fall back on, so legacy ones just keep their

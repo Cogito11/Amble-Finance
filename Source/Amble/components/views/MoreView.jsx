@@ -1,10 +1,11 @@
 import React, { useState, useRef } from "react";
 import {
-  Trash2, AlertCircle, Download, Upload, FileSpreadsheet, Repeat, RefreshCw, Check, Database, Github, Globe, X, ScrollText, ExternalLink
+  Trash2, AlertCircle, Download, Upload, FileSpreadsheet, Repeat, RefreshCw, Check, Github, Globe, X, ScrollText, ExternalLink
 } from "lucide-react";
 import { ShortcutsList } from "../common/Shortcuts";
+import { WidgetToggleList } from "../common/WidgetToggleList";
 import { BackupList } from "../common/BackupList";
-import { APP_INFO, DASHBOARD_WIDGETS, MORE_TABS, THEME_MODE_OPTIONS } from "../../constants";
+import { APP_INFO, MORE_TABS, THEME_MODE_OPTIONS } from "../../constants";
 import { CURRENCIES, fmtDateTime, formatBytes } from "../../utils/format";
 import { AutoUpdateRow, UpdatesRow } from "../common/UpdateControls";
 import { SidebarSettingsForm } from "../common/SidebarSettingsForm";
@@ -381,17 +382,7 @@ export function MoreView({
         <div className="card">
           <div className="card-title">Dashboard</div>
           <p className="settings-desc">Choose which widgets appear on your dashboard. Hidden widgets keep their data so nothing is deleted.</p>
-          <div className="widget-toggle-list">
-            {DASHBOARD_WIDGETS.map((item) => (
-              <label key={item.id} className="widget-toggle-row">
-                <input type="checkbox" checked={!!dashboardWidgets?.[item.id]} onChange={() => onToggleWidget(item.id)} />
-                <div className="widget-toggle-text">
-                  <div className="widget-toggle-label">{item.label}</div>
-                  <div className="widget-toggle-desc">{item.description}</div>
-                </div>
-              </label>
-            ))}
-          </div>
+          <WidgetToggleList widgets={dashboardWidgets || {}} onToggle={onToggleWidget} />
         </div>
       )}
 

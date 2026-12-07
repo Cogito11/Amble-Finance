@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  ArrowUpRight, PiggyBank, Calculator, ArrowLeft, TrendingUp
+  ArrowUpRight, PiggyBank, ArrowLeft, TrendingUp
 } from "lucide-react";
 import {
   ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid, AreaChart, Area
 } from "recharts";
+import { TOOLTIP_PROPS } from "../common/charts";
 import { StatCard } from "../common/StatCard";
 import { COMPOUND_FREQUENCIES } from "../../constants";
 import { useAccountAmountField } from "../../hooks/useAccountAmountField";
@@ -142,7 +143,7 @@ export function CompoundInterestCalculator({ onBack, accounts, balances }) {
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
               <XAxis dataKey="year" tickFormatter={(y) => `Yr ${y}`} tick={{ fontSize: 11 }} stroke="var(--text-faint)" />
               <YAxis tickFormatter={(v) => fmt(v)} tick={{ fontSize: 11 }} stroke="var(--text-faint)" width={70} />
-              <Tooltip formatter={(v) => fmt(v)} labelFormatter={(y) => `Year ${y}`} contentStyle={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)" }} itemStyle={{ color: "var(--text)" }} labelStyle={{ color: "var(--text)" }} />
+              <Tooltip formatter={(v) => fmt(v)} labelFormatter={(y) => `Year ${y}`} {...TOOLTIP_PROPS} />
               <Area type="monotone" dataKey="balance" stroke="var(--brass)" fill="url(#toolBalanceFill)" strokeWidth={2} />
             </AreaChart>
           </ResponsiveContainer>

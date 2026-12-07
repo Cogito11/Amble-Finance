@@ -27,7 +27,8 @@ function billRowsForRange(bills, start, end, today) {
       rows.push({ bill, dateKey: o.dateKey, status: occurrenceStatus(bill, o.dateKey, today) });
     });
   });
-  return rows.sort((x, y) => x.dateKey.localeCompare(y.dateKey) || (x.bill.name || "").localeCompare(y.bill.name || ""));
+  // dateKey is "YYYY-MM-DD", so a plain comparison orders it correctly (and avoids locale-aware comparison per pair)
+  return rows.sort((x, y) => (x.dateKey < y.dateKey ? -1 : x.dateKey > y.dateKey ? 1 : 0) || (x.bill.name || "").localeCompare(y.bill.name || ""));
 }
 
 // Income bills are "received", not "paid". Display copy only - the internal
@@ -50,13 +51,18 @@ export function PlanView({
   const [showAllGoals, setShowAllGoals] = useState(false);
   const [linkOpenKey, setLinkOpenKey] = useState(null); // "billId:dateKey" of the bottom-list row whose link picker is open
 
-  const accountName = (id) => accounts.find((a) => a.id === id)?.name || "Unknown account";
+  // Lookups by id, built once per data change instead of searching a list for every row drawn.
+  const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const transactionById = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions]);
+
+  const accountName = (id) => accountById.get(id)?.name || "Unknown account";
   // A bill's category may belong to an earlier budget cycle; show the category a transaction
   // created from it would actually get today (see resolveBillCategoryId), so the label and the
   // result always agree.
   const billCategoryName = (bill) => {
     const id = resolveBillCategoryId(bill, categories, activeBudgetId);
-    return id ? (categories.find((c) => c.id === id)?.name || "Uncategorized") : "Uncategorized";
+    return id ? (categoryById.get(id)?.name || "Uncategorized") : "Uncategorized";
   };
 
   const monthStart = monthCursor;
@@ -192,7 +198,7 @@ export function PlanView({
     const paid = status === "paid";
     const doneText = doneWord(bill);
     const linkedTxId = bill.completions ? bill.completions[dateKey] : null;
-    const linkedTx = typeof linkedTxId === "string" ? transactions.find((t) => t.id === linkedTxId) : null;
+    const linkedTx = typeof linkedTxId === "string" ? transactionById.get(linkedTxId) || null : null;
     const day = Number(dateKey.slice(8));
     const rowKey = `${bill.id}:${dateKey}`;
     const linkOpen = linkOpenKey === rowKey && !paid;
@@ -325,7 +331,7 @@ export function PlanView({
     const status = occurrenceStatus(bill, dateKey, today);
     const key = `${bill.id}:${dateKey}`;
     const linkedTxId = bill.completions ? bill.completions[dateKey] : null;
-    const linkedTx = typeof linkedTxId === "string" ? transactions.find((t) => t.id === linkedTxId) : null;
+    const linkedTx = typeof linkedTxId === "string" ? transactionById.get(linkedTxId) || null : null;
 
     return (
       <div

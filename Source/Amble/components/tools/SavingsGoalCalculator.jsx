@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  Target, ArrowUpRight, PiggyBank, Calculator, ArrowLeft
+  Target, ArrowUpRight, PiggyBank, ArrowLeft
 } from "lucide-react";
 import { StatCard } from "../common/StatCard";
 import { COMPOUND_FREQUENCIES } from "../../constants";

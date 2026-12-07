@@ -5,6 +5,9 @@ import "./storage.js";
 import "@fontsource-variable/inter/wght.css";
 import "@fontsource-variable/fraunces/opsz.css";
 import "@fontsource-variable/jetbrains-mono/wght.css";
+// The app stylesheet is a real .css file (not a JS string), so the build minifies it and the browser
+// parses it separately from the JavaScript.
+import "./styles/theme.css";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App.jsx";

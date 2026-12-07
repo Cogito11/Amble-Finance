@@ -34,14 +34,35 @@ export function setActiveCurrency(code) {
   ACTIVE_CURRENCY = code || "USD";
 }
 
-export const fmt = (n) => {
-  const v = Number(n) || 0;
-  const digits = ZERO_DECIMAL_CURRENCIES.has(ACTIVE_CURRENCY) ? 0 : 2;
-  try {
-    return v.toLocaleString("en-US", { style: "currency", currency: ACTIVE_CURRENCY, maximumFractionDigits: digits, minimumFractionDigits: digits });
-  } catch (e) {
-    return v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+// Building an Intl formatter is the slow part of formatting a number or a date (about 25-45 microseconds
+// each time), while using an existing one is about 1. A screen can format hundreds of values per paint, so
+// each distinct formatter is built once and reused.
+const currencyFormatters = new Map();
+function currencyFormatter(code) {
+  let nf = currencyFormatters.get(code);
+  if (!nf) {
+    const digits = ZERO_DECIMAL_CURRENCIES.has(code) ? 0 : 2;
+    try {
+      nf = new Intl.NumberFormat("en-US", { style: "currency", currency: code, maximumFractionDigits: digits, minimumFractionDigits: digits });
+    } catch (e) {
+      // An unknown currency code: fall back to plain dollars, as before.
+      nf = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+    }
+    currencyFormatters.set(code, nf);
   }
+  return nf;
+}
+
+export const fmt = (n) => currencyFormatter(ACTIVE_CURRENCY).format(Number(n) || 0);
+
+// The symbol of the active currency ("$", "€"...), for places that build their own short labels (chart axes).
+export const currencySymbol = () => (CURRENCIES.find((c) => c.code === ACTIVE_CURRENCY) || CURRENCIES[0]).symbol;
+
+// A short money label for chart axes: 1500 -> "$1.5k", -2000 -> "-$2k". Uses the active currency's symbol.
+export const fmtCompactMoney = (v) => {
+  const abs = Math.abs(v);
+  const body = abs >= 1000 ? `${(abs / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(Math.round(abs));
+  return `${v < 0 ? "-" : ""}${currencySymbol()}${body}`;
 };
 
 // Formats a whole number of months as "Xy Ym" / "X months" for payoff timelines.
@@ -54,11 +75,13 @@ export const fmtMonths = (months) => {
   return `${years}${years === 1 ? "yr" : "yrs"} ${rem}mo`;
 };
 
+const shortDateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+
 export const fmtDate = (d) => {
   const dt = new Date(d + "T00:00:00");
   // A record with a blank/damaged date would otherwise render the literal text "Invalid Date".
   if (Number.isNaN(dt.getTime())) return "No date";
-  return dt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return shortDateFormat.format(dt);
 };
 
 export const fmtDateTime = (iso) => {

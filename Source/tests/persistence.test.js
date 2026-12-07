@@ -387,3 +387,70 @@ describe("stopping", () => {
     expect(w.storage.writes.length).toBe(before);
   });
 });
+
+describe("grouped saving (saveDelayMs)", () => {
+  const delayed = (disk, state, saveDelayMs = 300) => {
+    const storage = fakeStorage({ disk });
+    const write = vi.spyOn(storage, "write");
+    const controller = createPersistence({ storage, key: KEY, saveDelayMs });
+    const text = JSON.stringify(state);
+    controller.init({ state, rawText: text, rev: tokenOf(text) });
+    return { storage, controller, write };
+  };
+
+  it("waits, then writes ONE file containing every change made in the meantime", async () => {
+    const { disk, state } = seeded();
+    const { storage, controller, write } = delayed(disk, state);
+    let s = state;
+    for (const id of ["t3", "t4", "t5"]) { s = { ...s, transactions: [...s.transactions, tx(id)] }; controller.update(s); }
+    await settle();
+    expect(write).not.toHaveBeenCalled(); // nothing yet: still grouping
+    expect(ids(onDisk(storage))).toEqual(["t1", "t2"]);
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(ids(onDisk(storage))).toEqual(["t1", "t2", "t3", "t4", "t5"]);
+  });
+
+  it("flushSync (closing the window) saves immediately, and the timer then has nothing left to write", async () => {
+    const { disk, state } = seeded();
+    const { storage, controller, write } = delayed(disk, state);
+    controller.update({ ...state, transactions: [...state.transactions, tx("t3")] });
+    expect(controller.flushSync()).toBe(true);
+    expect(ids(onDisk(storage))).toEqual(["t1", "t2", "t3"]);
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+    expect(write).not.toHaveBeenCalled(); // the synchronous path did the writing; no second write
+  });
+
+  it("flushNow (window hidden) saves immediately", async () => {
+    const { disk, state } = seeded();
+    const { storage, controller } = delayed(disk, state);
+    controller.update({ ...state, transactions: [...state.transactions, tx("t3")] });
+    await controller.flushNow();
+    expect(ids(onDisk(storage))).toEqual(["t1", "t2", "t3"]);
+  });
+
+  it("a change from another window arriving while a save is waiting is merged, and neither side's change is lost", async () => {
+    const { disk, state } = seeded();
+    const a = delayed(disk, state);
+    const other = makeWindow(disk, state);
+    a.storage.onChange((change) => a.controller.receive(change));
+    a.controller.update({ ...state, transactions: [...state.transactions, tx("mine")] }); // waiting on the timer
+    await other.edit((s) => ({ ...s, transactions: [...s.transactions, tx("theirs")] }));
+    await settle();
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    expect(ids(onDisk(a.storage))).toEqual(["mine", "t1", "t2", "theirs"]);
+  });
+
+  it("stop() cancels a waiting save", async () => {
+    const { disk, state } = seeded();
+    const { storage, controller, write } = delayed(disk, state);
+    controller.update({ ...state, transactions: [...state.transactions, tx("t3")] });
+    controller.stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(write).not.toHaveBeenCalled();
+    expect(ids(onDisk(storage))).toEqual(["t1", "t2"]);
+  });
+});

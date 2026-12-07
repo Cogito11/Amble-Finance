@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  ArrowUpRight, Landmark, Calculator, ArrowLeft, TrendingDown
+  ArrowUpRight, Landmark, ArrowLeft, TrendingDown
 } from "lucide-react";
 import {
   ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend
 } from "recharts";
+import { TOOLTIP_PROPS } from "../common/charts";
 import { StatCard } from "../common/StatCard";
 import { isOpenAccount } from "../../state/accounts";
 import { fmt, fmtMonths } from "../../utils/format";
@@ -139,7 +140,7 @@ export function LoanPayoffCalculator({ onBack, accounts, balances }) {
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
               <XAxis dataKey="year" tickFormatter={(y) => `Yr ${y}`} tick={{ fontSize: 11 }} stroke="var(--text-faint)" />
               <YAxis tickFormatter={(v) => fmt(v)} tick={{ fontSize: 11 }} stroke="var(--text-faint)" width={70} />
-              <Tooltip formatter={(v) => fmt(v)} labelFormatter={(y) => `Year ${y}`} contentStyle={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)" }} itemStyle={{ color: "var(--text)" }} labelStyle={{ color: "var(--text)" }} />
+              <Tooltip formatter={(v) => fmt(v)} labelFormatter={(y) => `Year ${y}`} {...TOOLTIP_PROPS} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               <Bar dataKey="principalPaid" name="Principal" stackId="a" fill="var(--teal)" />
               <Bar dataKey="interestPaid" name="Interest" stackId="a" fill="var(--rust)" />

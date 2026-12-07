@@ -42,11 +42,17 @@ export function shiftMonthKey(monthKey, delta) {
 // A trailing 30-day window (today and the 29 days before it), used to scope spend
 // for budgets/categories that don't have a fixed time frame - so their gauges track
 // a consistent rolling month instead of resetting on the 1st of the calendar month.
-export function isWithinRolling30Days(dateStr) {
+// The first and last day (inclusive) of the trailing 30-day window. Callers that test many dates should call
+// this ONCE and compare against the two strings, instead of calling isWithinRolling30Days per date.
+export function rolling30Bounds() {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - 29);
-  const cutoffStr = toLocalDateStr(cutoff);
-  return dateStr >= cutoffStr && dateStr <= todayStr();
+  return { start: toLocalDateStr(cutoff), end: todayStr() };
+}
+
+export function isWithinRolling30Days(dateStr) {
+  const { start, end } = rolling30Bounds();
+  return dateStr >= start && dateStr <= end;
 }
 
 export function currentMonthRange() {

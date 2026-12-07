@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { BackupList } from "./BackupList";
-import { CSS } from "../../styles/theme";
 import { THEME_KEY } from "../../constants";
-import { downloadTextFile, exportRawData, restoreFromBackupText, startFresh } from "../../state/recovery";
+import { exportRawData, restoreFromBackupText, startFresh } from "../../state/recovery";
 import { describeReport } from "../../state/validate";
 import { todayStr } from "../../utils/dates";
 
 // Shown when Amble can't start normally: the saved data couldn't be read, or the app crashed.
-// It deliberately does NOT depend on the app's own state, storage layer or styles - it brings its
-// own CSS and talks to storage directly - so it still works when everything else is broken.
+// It deliberately does NOT depend on the app's own state or storage layer - it talks to storage
+// directly - so it still works when everything else is broken. Its styles come from the global
+// stylesheet that index.html loads (see main.jsx), which doesn't depend on any app code running.
 // Its promise is the one thing that matters here: nothing is changed or deleted without a safety
 // copy, and the person can always get their data out.
 
@@ -99,7 +99,6 @@ export function RecoveryScreen({ reason, error }) {
 
   return (
     <div className={`app-loading recovery-screen${prefersDark() ? " dark" : ""}`}>
-      <style>{CSS}</style>
       <div className="recovery-card">
         <h1 className="recovery-title">{unreadable ? "We couldn't read your saved data" : "Something went wrong"}</h1>
         <p className="recovery-text">

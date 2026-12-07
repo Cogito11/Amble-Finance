@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
-  Plus, X, Trash2, Repeat, ChevronUp, ChevronDown, Info, GripVertical
+  Plus, X, Trash2, ChevronUp, ChevronDown, Info, GripVertical
 } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { FormHint } from "../common/FormHint";
@@ -11,6 +11,7 @@ import { REPEAT_DUE_PHRASES, nextBudgetDates, budgetDueDate, budgetMatchDuration
 import { todayStr } from "../../utils/dates";
 import { fmt, fmtDate } from "../../utils/format";
 import { blurOnWheel, sortTransactionsNewestFirst, uid } from "../../utils/misc";
+import { useDragReorder } from "../../hooks/useDragReorder";
 import { roundMoney, sumMoneyBy } from "../../utils/money";
 
 /* ---------------------------------- budget modal ---------------------------------- */
@@ -93,7 +94,8 @@ export function BudgetModal({ initial, transactions, budgets, categories, onSave
 
   // Income transactions available to pull from in "Transaction" mode - newest
   // first, same as everywhere else transactions get listed.
-  const incomeTransactionOptions = sortTransactionsNewestFirst((transactions || []).filter((t) => t.type === "income"));
+  // (Remembered: it used to be re-filtered and re-sorted on every keystroke in the form.)
+  const incomeTransactionOptions = useMemo(() => sortTransactionsNewestFirst((transactions || []).filter((t) => t.type === "income")), [transactions]);
   // Picking a transaction is a one-time snapshot, not a live link - it just copies
   // that transaction's amount in (same as the 50/30/20 tool's "pull from
   // transaction"), rather than keeping a reference that would break if the
@@ -167,13 +169,10 @@ export function BudgetModal({ initial, transactions, budgets, categories, onSave
   const removeItem = (catId, itemId) => {
     setCats((cs) => cs.map((c) => (c.id === catId ? { ...c, items: (c.items || []).filter((i) => i.id !== itemId) } : c)));
   };
-  // Drag-and-drop reorder for a category's sub-expenses - same drop-on-target
-  // approach as SidebarSettingsModal/StatusSettingsModal, just scoped to one
-  // category's own items array rather than a flat list. Only one drag can be in
-  // flight at a time regardless of which category it's in, so the drag state
-  // below is shared rather than per-category.
-  const [dragItemId, setDragItemId] = useState(null);
-  const [overItemId, setOverItemId] = useState(null);
+  // Drag-and-drop reorder for a category's sub-expenses - the same drop-on-target approach as the other
+  // reorderable lists (useDragReorder), just scoped to one category's own items array rather than a flat list.
+  // Only one drag can be in flight at a time regardless of which category it's in, so one drag state is shared.
+  const itemDrag = useDragReorder();
   const reorderItem = (catId, draggedId, targetId) => {
     setCats((cs) => cs.map((c) => {
       if (c.id !== catId) return c;
@@ -472,17 +471,8 @@ export function BudgetModal({ initial, transactions, budgets, categories, onSave
                   {(c.items || []).map((it) => (
                     <div
                       key={it.id}
-                      className={`budget-item-row ${dragItemId === it.id ? "budget-item-row-dragging" : ""} ${overItemId === it.id && dragItemId && dragItemId !== it.id ? "budget-item-row-drop-target" : ""}`}
-                      draggable
-                      onDragStart={() => setDragItemId(it.id)}
-                      onDragEnd={() => { setDragItemId(null); setOverItemId(null); }}
-                      onDragOver={(e) => { e.preventDefault(); if (it.id !== overItemId) setOverItemId(it.id); }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        if (dragItemId && dragItemId !== it.id) reorderItem(c.id, dragItemId, it.id);
-                        setDragItemId(null);
-                        setOverItemId(null);
-                      }}
+                      className={`budget-item-row ${itemDrag.dragging(it.id) ? "budget-item-row-dragging" : ""} ${itemDrag.dropTarget(it.id) ? "budget-item-row-drop-target" : ""}`}
+                      {...itemDrag.rowProps(it.id, (draggedId, targetId) => reorderItem(c.id, draggedId, targetId))}
                     >
                       <GripVertical size={14} className="budget-item-grip" aria-hidden="true" />
                       <input className="input" placeholder="Expense (e.g. Netflix)" value={it.name} onChange={(e) => updateItem(c.id, it.id, { name: e.target.value })} />

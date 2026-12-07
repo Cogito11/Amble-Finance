@@ -41,10 +41,6 @@ export const FREQUENCY_OPTIONS = [
 ];
 export const FREQUENCY_LABELS = Object.fromEntries(FREQUENCY_OPTIONS.map((f) => [f.value, f.label]));
 
-export function defaultPlanState() {
-  return { bills: [], goals: [] };
-}
-
 /* ---------------------------------- date helpers ---------------------------------- */
 // All dates in this module are plain "YYYY-MM-DD" strings, same convention as
 // transaction dates elsewhere in the app, so they sort and compare correctly
@@ -115,21 +111,50 @@ export function daysInMonth(dateStr) {
 
 /* ---------------------------------- bill occurrences ---------------------------------- */
 
+// How many steps (occurrences) one call will walk through at most. A safety net so a malformed bill can't hang
+// the calendar. It is counted from the first occurrence that could matter (see firstCandidate), so it is far
+// beyond anything real: it used to be 500 counted from the bill's very first due date, which silently dropped
+// every occurrence of a weekly bill older than about 9.6 years.
+const MAX_OCCURRENCE_STEPS = 5000;
+
+// Number of whole calendar months from `fromStr`'s month to `toStr`'s month.
+function monthsApart(fromStr, toStr) {
+  const a = toDate(fromStr);
+  const b = toDate(toStr);
+  return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+}
+
+// The occurrence to start walking from. Instead of stepping one cycle at a time from the bill's first due date
+// (thousands of steps for an old weekly bill, repeated for every bill on every screen refresh), this jumps
+// straight to the last occurrence that is on or before `rangeStart` using arithmetic. Everything it skips is
+// earlier than rangeStart, so it could never have been part of the result. It lands on exactly the same date the
+// step-by-step walk would have reached.
+function firstCandidate(bill, anchorDay, rangeStart) {
+  if (!bill.recurring || !(rangeStart > bill.dueDate)) return bill.dueDate;
+  const weekStep = bill.frequency === "weekly" ? 7 : bill.frequency === "biweekly" ? 14 : 0;
+  if (weekStep) {
+    const k = Math.floor(daysBetween(bill.dueDate, rangeStart) / weekStep);
+    return k > 0 ? addDays(bill.dueDate, k * weekStep) : bill.dueDate;
+  }
+  const monthStep = bill.frequency === "yearly" ? 12 : bill.frequency === "semiannually" ? 6 : bill.frequency === "quarterly" ? 3 : 1;
+  const k = Math.floor(monthsApart(bill.dueDate, rangeStart) / monthStep);
+  return k > 0 ? addMonthsClamped(bill.dueDate, k * monthStep, anchorDay) : bill.dueDate;
+}
+
 // Generates every occurrence of `bill` that falls within [rangeStart, rangeEnd]
 // (inclusive, both "YYYY-MM-DD"). A non-recurring bill has at most one
 // occurrence, at its dueDate. A recurring bill steps forward by its frequency
-// starting at dueDate until it passes rangeEnd or its own endDate. Capped at
-// 500 steps so a malformed bill (e.g. weekly with no end date, decades in the
-// past) can't hang the calendar.
+// from its dueDate until it passes rangeEnd or its own endDate (skipping ahead
+// to rangeStart first - see firstCandidate).
 export function generateBillOccurrences(bill, rangeStart, rangeEnd) {
   if (!bill?.dueDate) return [];
   const occurrences = [];
   // `anchorDay` is only set on a split-off segment that begins on a clamped
   // date (e.g. Feb 28 of a bill due the 31st), so it keeps returning to the 31st.
   const anchorDay = bill.anchorDay || toDate(bill.dueDate).getDate();
-  let cursor = bill.dueDate;
+  let cursor = firstCandidate(bill, anchorDay, rangeStart);
   let steps = 0;
-  while (steps < 500) {
+  while (steps < MAX_OCCURRENCE_STEPS) {
     if (bill.endDate && cursor > bill.endDate) break;
     if (cursor > rangeEnd) break;
     if (cursor >= rangeStart) {
@@ -163,15 +188,6 @@ export function latestUnpaidOccurrence(bill, throughDate) {
   if (!bill?.dueDate) return null;
   const occurrences = generateBillOccurrences(bill, bill.dueDate, throughDate);
   return [...occurrences].reverse().find((o) => !(bill.completions && bill.completions[o.dateKey])) || null;
-}
-
-export function sortedBillsList(bills, today) {
-  return [...(bills || [])].sort((a, b) => {
-    const na = nextUnpaidOccurrence(a, today)?.dateKey || "9999-99-99";
-    const nb = nextUnpaidOccurrence(b, today)?.dateKey || "9999-99-99";
-    if (na !== nb) return na < nb ? -1 : 1;
-    return (a.name || "").localeCompare(b.name || "");
-  });
 }
 
 /* ---------------------------------- goals ---------------------------------- */

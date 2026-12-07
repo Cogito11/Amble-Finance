@@ -1,5 +1,6 @@
-import { isWithinRolling30Days } from "../utils/dates";
+import { rolling30Bounds } from "../utils/dates";
 import { uid, roundMoney } from "../utils/misc";
+import { fromCents, toCents } from "../utils/money";
 
 // Hand-curated (not a mechanical hue-rotation) so neighbors read as distinct
 // colors even within the same hue family - saturation/lightness vary per
@@ -128,11 +129,131 @@ export function budgetAllocated(budget) {
   return roundMoney((budget.categories || []).reduce((s, c) => s + budgetCategoryTotal(c), 0));
 }
 
+// ---------------------------------------------------------------------------------------------
+// Spend and income per category.
+//
+// The rule (unchanged): a category owned by a budget that has a start and/or end date counts every
+// transaction ever assigned to it; any other category (an undated budget's, or a general one) counts only
+// the trailing 30 days. A parent category also rolls up the spend of its sub-expense categories.
+//
+// How it's computed: the old code answered "how much was spent in category X?" by scanning EVERY transaction
+// once per category (and building two Date objects per transaction to test the window), so a screen showing
+// 100 categories made 100 full passes. Now a SpendIndex is built with ONE pass over the transactions, adding
+// each one into per-category totals, and every question afterwards is a quick lookup. The index is cached
+// against the identity of the lists it was built from, so every screen that asks about the same data shares
+// one pass, and it rebuilds automatically the moment the data (or the calendar day) changes.
+// Totals are kept in whole cents like everything else that adds money (see utils/money.js).
+// ---------------------------------------------------------------------------------------------
+
 // A transaction counts toward category spend if it's a normal expense, or if it's a
 // transfer that's been explicitly tagged with a category (e.g. moving money into a
 // dedicated savings category). Uncategorized transfers never count as spend.
 export function isSpendTx(t) {
   return t.type === "expense" || (t.type === "transfer" && !!t.categoryId);
+}
+
+// A transaction counts toward income-category tracking if it's a normal income
+// transaction, or a transfer that's been explicitly tagged with that category
+// (e.g. an incoming transfer that represents a paycheck deposit). Mirrors
+// isSpendTx on the expense side.
+export function isIncomeTx(t) {
+  return t.type === "income" || (t.type === "transfer" && !!t.categoryId);
+}
+
+const addTo = (map, key, cents) => map.set(key, (map.get(key) || 0) + cents);
+
+export function buildSpendIndex(transactions, categories, budgets) {
+  const { start, end } = rolling30Bounds();
+  const spendAll = new Map();
+  const spendRolling = new Map();
+  const incomeAll = new Map();
+  const incomeRolling = new Map();
+  for (const t of transactions) {
+    const id = t.categoryId;
+    if (!id) continue; // an uncategorized transaction belongs to no category
+    const cents = toCents(t.amount);
+    const inWindow = t.date >= start && t.date <= end;
+    if (isSpendTx(t)) {
+      addTo(spendAll, id, cents);
+      if (inWindow) addTo(spendRolling, id, cents);
+    }
+    if (isIncomeTx(t)) {
+      addTo(incomeAll, id, cents);
+      if (inWindow) addTo(incomeRolling, id, cents);
+    }
+  }
+
+  const byId = new Map();
+  const childIds = new Map(); // parent category id -> ids of its sub-expense categories
+  for (const c of categories) {
+    byId.set(c.id, c);
+    if (c.parentCategoryId) {
+      const list = childIds.get(c.parentCategoryId);
+      if (list) list.push(c.id); else childIds.set(c.parentCategoryId, [c.id]);
+    }
+  }
+  const budgetById = new Map(budgets.map((b) => [b.id, b]));
+  const hasTimeFrame = (category) => {
+    const owner = category.planId ? budgetById.get(category.planId) : null;
+    return !!(owner && (owner.startDate || owner.endDate));
+  };
+
+  let byCategory = null; // built only if someone asks for the actual transactions behind a category
+  const transactionsByCategory = () => {
+    if (byCategory) return byCategory;
+    byCategory = new Map();
+    for (const t of transactions) {
+      if (!t.categoryId || !isSpendTx(t)) continue;
+      const list = byCategory.get(t.categoryId);
+      if (list) list.push(t); else byCategory.set(t.categoryId, [t]);
+    }
+    return byCategory;
+  };
+
+  return {
+    byId,
+    spend(category) {
+      const totals = hasTimeFrame(category) ? spendAll : spendRolling;
+      let cents = totals.get(category.id) || 0;
+      for (const id of childIds.get(category.id) || []) cents += totals.get(id) || 0;
+      return fromCents(cents);
+    },
+    income(category) {
+      const totals = hasTimeFrame(category) ? incomeAll : incomeRolling;
+      return fromCents(totals.get(category.id) || 0);
+    },
+    // The transactions behind spend(category), in their original order.
+    spendTransactions(category) {
+      const lists = transactionsByCategory();
+      const windowed = !hasTimeFrame(category);
+      const out = [];
+      for (const id of [category.id, ...(childIds.get(category.id) || [])]) {
+        for (const t of lists.get(id) || []) if (!windowed || (t.date >= start && t.date <= end)) out.push(t);
+      }
+      return out.length > 1 && childIds.has(category.id) ? restoreOrder(out, transactions) : out;
+    },
+  };
+}
+
+// A parent's own transactions and its sub-expenses' are gathered list by list; put them back in the
+// order they have in the transaction list so callers see the same sequence the old filter produced.
+function restoreOrder(subset, transactions) {
+  const keep = new Set(subset);
+  return transactions.filter((t) => keep.has(t));
+}
+
+// One cached index per transaction list (a WeakMap, so a replaced list is simply forgotten). It is reused only
+// while the categories, the budgets and the calendar day are the same objects/values it was built from.
+const indexCache = new WeakMap();
+export function getSpendIndex(transactions, categories, budgets) {
+  const cats = categories || [];
+  const buds = budgets || [];
+  const day = rolling30Bounds().end;
+  const hit = indexCache.get(transactions);
+  if (hit && hit.categories === cats && hit.budgets === buds && hit.day === day) return hit.index;
+  const index = buildSpendIndex(transactions, cats, buds);
+  indexCache.set(transactions, { categories: cats, budgets: buds, day, index });
+  return index;
 }
 
 // The actual transactions that count toward a category's spend - same rule as
@@ -141,13 +262,7 @@ export function isSpendTx(t) {
 // of summing them, so callers that need to list them (not just total them) have
 // a single source of truth to share with categorySpend below.
 export function categorySpendTransactions(category, transactions, budgets, categories) {
-  const ownerBudget = category.planId ? (budgets || []).find((b) => b.id === category.planId) : null;
-  const childIds = (categories || []).filter((c) => c.parentCategoryId === category.id).map((c) => c.id);
-  const idSet = new Set([category.id, ...childIds]);
-  let txs = transactions.filter((t) => isSpendTx(t) && idSet.has(t.categoryId));
-  const hasTimeFrame = !!(ownerBudget && (ownerBudget.startDate || ownerBudget.endDate));
-  if (!hasTimeFrame) txs = txs.filter((t) => isWithinRolling30Days(t.date));
-  return txs;
+  return getSpendIndex(transactions, categories, budgets).spendTransactions(category);
 }
 
 // Spend for a category: if it belongs to a budget that has a time frame (a start
@@ -162,15 +277,7 @@ export function categorySpendTransactions(category, transactions, budgets, categ
 // data itself (not renamed, to avoid a data-migration for saved files/backups) -
 // only the code-facing names below (`budgets`, `ownerBudget`, etc.) use "budget".
 export function categorySpend(category, transactions, budgets, categories) {
-  return roundMoney(categorySpendTransactions(category, transactions, budgets, categories).reduce((s, t) => s + t.amount, 0));
-}
-
-// A transaction counts toward income-category tracking if it's a normal income
-// transaction, or a transfer that's been explicitly tagged with that category
-// (e.g. an incoming transfer that represents a paycheck deposit). Mirrors
-// isSpendTx on the expense side.
-export function isIncomeTx(t) {
-  return t.type === "income" || (t.type === "transfer" && !!t.categoryId);
+  return getSpendIndex(transactions, categories, budgets).spend(category);
 }
 
 // Live total tracked for an income category: same time-frame rule as
@@ -179,11 +286,7 @@ export function isIncomeTx(t) {
 // total automatically covers its whole time frame, while a general income
 // category behaves like a rolling monthly figure.
 export function categoryIncome(category, transactions, budgets, categories) {
-  const ownerBudget = category.planId ? (budgets || []).find((b) => b.id === category.planId) : null;
-  let txs = transactions.filter((t) => isIncomeTx(t) && t.categoryId === category.id);
-  const hasTimeFrame = !!(ownerBudget && (ownerBudget.startDate || ownerBudget.endDate));
-  if (!hasTimeFrame) txs = txs.filter((t) => isWithinRolling30Days(t.date));
-  return roundMoney(txs.reduce((s, t) => s + t.amount, 0));
+  return getSpendIndex(transactions, categories, budgets).income(category);
 }
 
 // Mirrors a budget's categories into the app-wide category list so they can be
@@ -291,4 +394,61 @@ export function clearRemovedCategoryRefs(transactions, removedCategoryIds) {
   if (!removedCategoryIds || !removedCategoryIds.length) return transactions;
   const removedSet = new Set(removedCategoryIds);
   return transactions.map((t) => (removedSet.has(t.categoryId) ? { ...t, categoryId: null } : t));
+}
+
+// Total actual spend logged against a budget, across all its categories (and, for itemized categories, their
+// line-item sub-categories, via the spend index's own child-category rollup). The Dashboard, the Status page and
+// the Budgets page all show this figure, so it lives here once.
+export function budgetTotalSpent(budget, transactions, budgets, categories) {
+  const index = getSpendIndex(transactions, categories, budgets);
+  let cents = 0;
+  for (const c of budget.categories || []) {
+    const category = c.categoryId ? index.byId.get(c.categoryId) : null;
+    if (category) cents += toCents(index.spend(category));
+  }
+  return fromCents(cents);
+}
+
+// The "spent vs. budgeted" figures behind the budget progress bar. The thresholds and colors are the same
+// everywhere it's shown (Dashboard and Status): over 100% is rust, over 85% is amber, otherwise teal.
+export function budgetProgress(budget, transactions, budgets, categories) {
+  const budgeted = budgetAllocated(budget);
+  const spent = budgetTotalSpent(budget, transactions, budgets, categories);
+  const pct = budgeted > 0 ? spent / budgeted : 0;
+  const tone = pct > 1 ? "rust" : pct > 0.85 ? "amber" : "teal";
+  return { budgeted, spent, remaining: budgeted - spent, pct, tone };
+}
+
+// Everything spent in the trailing 30 days, grouped by top-level category (a sub-expense rolls up into its
+// parent). Used by the Dashboard's pie and the Status page's "Last 30 days" breakdown, which used to each
+// build this themselves (and look every category up with a linear search per transaction).
+//   transactions:  the rolling-30-day expense transactions themselves
+//   byCategory:    [{ id, name, color, spent }] in first-seen order, categorized spend only
+//   uncategorized: spend with no category
+//   total:         everything
+export function rolling30Expenses(categories, transactions) {
+  const { start, end } = rolling30Bounds();
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const rolling = transactions.filter((t) => t.type === "expense" && t.date >= start && t.date <= end);
+  const centsByTop = new Map();
+  let uncategorizedCents = 0;
+  let totalCents = 0;
+  for (const t of rolling) {
+    const cents = toCents(t.amount);
+    totalCents += cents;
+    if (!t.categoryId) { uncategorizedCents += cents; continue; }
+    const cat = byId.get(t.categoryId);
+    const top = cat ? (cat.parentCategoryId ? byId.get(cat.parentCategoryId) : cat) : null;
+    if (!top) continue;
+    centsByTop.set(top.id, (centsByTop.get(top.id) || 0) + cents);
+  }
+  return {
+    transactions: rolling,
+    byCategory: [...centsByTop].map(([id, cents]) => {
+      const cat = byId.get(id);
+      return { id, name: cat.name, color: cat.color, spent: fromCents(cents) };
+    }),
+    uncategorized: fromCents(uncategorizedCents),
+    total: fromCents(totalCents),
+  };
 }

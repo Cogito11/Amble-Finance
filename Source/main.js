@@ -110,21 +110,14 @@ function attachWindowOpenHandler(win) {
   });
 }
 
-function openPopoutWindow(popoutId, url) {
-  const existing = popoutWindows.get(popoutId);
-  if (existing && !existing.isDestroyed()) {
-    if (existing.isMinimized()) existing.restore();
-    existing.focus();
-    return;
-  }
-
-  const workArea = screen.getPrimaryDisplay().workAreaSize;
-
+// Every Amble window (the main one and the pop-outs) is created the same way; only the size differs. This used
+// to be written out twice.
+function createAppWindow({ width, height, minWidth }) {
   const win = new BrowserWindow({
-    width: Math.round(workArea.width / 2),
-    height: workArea.height,
+    width,
+    height,
 
-    minWidth: 360,
+    minWidth,
     minHeight: 300,
 
     autoHideMenuBar: true,
@@ -138,8 +131,21 @@ function openPopoutWindow(popoutId, url) {
       preload: path.join(__dirname, "preload.js"),
     },
   });
-
   attachWindowOpenHandler(win);
+  return win;
+}
+
+function openPopoutWindow(popoutId, url) {
+  const existing = popoutWindows.get(popoutId);
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore();
+    existing.focus();
+    return;
+  }
+
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+
+  const win = createAppWindow({ width: Math.round(workArea.width / 2), height: workArea.height, minWidth: 360 });
   win.loadURL(url);
   if (devServerUrl) win.webContents.openDevTools({ mode: "detach" });
 
@@ -152,26 +158,7 @@ function openPopoutWindow(popoutId, url) {
 }
 
 function createWindow() {
-  const win = new BrowserWindow({
-    width: 1320,
-    height: 840,
-
-    minWidth: 400,
-    minHeight: 300,
-
-    autoHideMenuBar: true,
-
-    title: "Amble Finance",
-    icon: getIconPath(),
-    backgroundColor: "#f4f9fd",
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      preload: path.join(__dirname, "preload.js"),
-    },
-  });
-
-  attachWindowOpenHandler(win);
+  const win = createAppWindow({ width: 1320, height: 840, minWidth: 400 });
 
   if (devServerUrl) {
     win.loadURL(devServerUrl);

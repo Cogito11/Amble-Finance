@@ -44,7 +44,7 @@ export async function migrateLegacyStorage(storage, legacy = browserLocalStorage
     if (!res.ok && res.conflict) continue; // created by someone in the meantime: leave theirs
     if (!res.ok) { problems.push(problem(key, res.error)); continue; }
 
-    let back = null;
+    let back;
     try { back = await storage.get(key); } catch (error) { back = null; }
     if (back && back.value === value) migrated.push(key);
     else problems.push(problem(key, { code: "EVERIFY", message: "The copied data did not match the original." }));

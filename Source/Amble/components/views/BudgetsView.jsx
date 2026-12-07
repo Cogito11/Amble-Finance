@@ -4,7 +4,7 @@ import {
   ChevronLeft, ChevronRight, Search, X
 } from "lucide-react";
 import { EmptyState } from "../common/EmptyState";
-import { BudgetCategoryTable } from "./StatusView";
+import { BudgetCategoryTable } from "../common/BudgetCategoryTable";
 import { budgetAllocated } from "../../state/categories";
 import { REPEAT_LABELS, budgetIncomeTotal, sortedBudgetsList } from "../../state/budgets";
 import { fmt, fmtDate } from "../../utils/format";
@@ -15,7 +15,15 @@ const SEARCH_DEBOUNCE_MS = 200;
 // Everything a person might type to find a budget: its name, its category and
 // line-item names, its income entries, its dates and repeat setting, and the
 // word "active" for the active one.
+// Built once per budget object (an edited budget is a new object, so it's rebuilt then) instead of once per
+// budget on every search keystroke, which included formatting every date.
+const searchTextCache = new WeakMap();
 function budgetSearchText(b) {
+  let text = searchTextCache.get(b);
+  if (text === undefined) { text = buildBudgetSearchText(b); searchTextCache.set(b, text); }
+  return text;
+}
+function buildBudgetSearchText(b) {
   const parts = [b.name];
   if (b.active) parts.push("active");
   (b.categories || []).forEach((c) => {
@@ -105,7 +113,7 @@ export function BudgetsView({ budgets, transactions, categories, onAdd, onEdit, 
         <p className="settings-desc budgets-no-results">No budgets match “{debouncedSearch.trim()}”.</p>
       )}
       <div className="budgets-list">
-        {pageItems.map((b, pi) => {
+        {pageItems.map((b) => {
           const bi = sorted.indexOf(b); // position in the full list, which is what reordering acts on
           const allocated = budgetAllocated(b);
           const income = budgetIncomeTotal(b, transactions, budgets, categories);

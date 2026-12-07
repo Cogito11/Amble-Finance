@@ -5,10 +5,32 @@ import {
 import {
   ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid, LineChart, Line, Legend
 } from "recharts";
+import { TOOLTIP_PROPS } from "../common/charts";
 import { StatCard } from "../common/StatCard";
 import { fmt } from "../../utils/format";
 import { blurOnWheel } from "../../utils/misc";
 import { sumMoneyBy } from "../../utils/money";
+
+// Month-by-month growth of a starting balance with a fixed monthly contribution, sampled once a year.
+// (A plain function outside the component so the memoized results below depend only on their real inputs.)
+function projectGrowth(startingNetWorth, returnRate, years, monthlyAmount) {
+  const annualRate = (Number(returnRate) || 0) / 100;
+  const monthlyRate = annualRate / 12;
+  const n = Math.max(1, Math.round((Number(years) || 0) * 12));
+  let bal = Number(startingNetWorth) || 0;
+  const points = [{ year: 0, balance: Math.round(bal) }];
+  for (let m = 1; m <= n; m++) {
+    // Grow the existing balance first, then add this month's contribution -
+    // so a contribution starts earning interest the following month, not
+    // instantly on the day it's added. Matches the convention used (and
+    // verified against Investor.gov's own compound interest calculator) in
+    // CompoundInterestCalculator.jsx and SavingsGoalCalculator.jsx.
+    bal *= 1 + monthlyRate;
+    bal += Number(monthlyAmount) || 0;
+    if (m % 12 === 0) points.push({ year: m / 12, balance: Math.round(bal) });
+  }
+  return { finalBalance: bal, points };
+}
 
 export function NetWorthProjection({ onBack, accounts, balances }) {
   const computedNetWorth = useMemo(
@@ -28,27 +50,8 @@ export function NetWorthProjection({ onBack, accounts, balances }) {
     if (sourceMode === "accounts") setStartingNetWorth(Math.round(computedNetWorth * 100) / 100);
   }, [sourceMode, computedNetWorth]);
 
-  const project = (monthlyAmount) => {
-    const annualRate = (Number(returnRate) || 0) / 100;
-    const monthlyRate = annualRate / 12;
-    const n = Math.max(1, Math.round((Number(years) || 0) * 12));
-    let bal = Number(startingNetWorth) || 0;
-    const points = [{ year: 0, balance: Math.round(bal) }];
-    for (let m = 1; m <= n; m++) {
-      // Grow the existing balance first, then add this month's contribution -
-      // so a contribution starts earning interest the following month, not
-      // instantly on the day it's added. Matches the convention used (and
-      // verified against Investor.gov's own compound interest calculator) in
-      // CompoundInterestCalculator.jsx and SavingsGoalCalculator.jsx.
-      bal *= 1 + monthlyRate;
-      bal += Number(monthlyAmount) || 0;
-      if (m % 12 === 0) points.push({ year: m / 12, balance: Math.round(bal) });
-    }
-    return { finalBalance: bal, points };
-  };
-
-  const current = useMemo(() => project(monthlySavings), [startingNetWorth, monthlySavings, returnRate, years]);
-  const boosted = useMemo(() => project((Number(monthlySavings) || 0) + (Number(extra) || 0)), [startingNetWorth, monthlySavings, extra, returnRate, years]);
+  const current = useMemo(() => projectGrowth(startingNetWorth, returnRate, years, monthlySavings), [startingNetWorth, monthlySavings, returnRate, years]);
+  const boosted = useMemo(() => projectGrowth(startingNetWorth, returnRate, years, (Number(monthlySavings) || 0) + (Number(extra) || 0)), [startingNetWorth, monthlySavings, extra, returnRate, years]);
 
   const combined = useMemo(() => {
     const len = Math.max(current.points.length, boosted.points.length);
@@ -123,7 +126,7 @@ export function NetWorthProjection({ onBack, accounts, balances }) {
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
               <XAxis dataKey="year" tickFormatter={(y) => `Yr ${y}`} tick={{ fontSize: 11 }} stroke="var(--text-faint)" />
               <YAxis tickFormatter={(v) => fmt(v)} tick={{ fontSize: 11 }} stroke="var(--text-faint)" width={70} />
-              <Tooltip formatter={(v) => fmt(v)} labelFormatter={(y) => `Year ${y}`} contentStyle={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)" }} itemStyle={{ color: "var(--text)" }} labelStyle={{ color: "var(--text)" }} />
+              <Tooltip formatter={(v) => fmt(v)} labelFormatter={(y) => `Year ${y}`} {...TOOLTIP_PROPS} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               <Line type="monotone" dataKey="current" name="Current pace" stroke="var(--brass)" strokeWidth={2} dot={false} />
               <Line type="monotone" dataKey="boosted" name="Boosted pace" stroke="var(--teal)" strokeWidth={2} dot={false} />

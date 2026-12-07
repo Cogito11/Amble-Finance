@@ -38,7 +38,7 @@ const textOf = (node) => (typeof node === "string" ? node : (node.children || []
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); };
 async function mount() {
   let renderer;
-  await act(async () => { renderer = TestRenderer.create(<App />); });
+  await act(async () => { renderer = TestRenderer.create(<App saveDelayMs={0} />); });
   await settle();
   return renderer;
 }

@@ -36,7 +36,7 @@ async function safetyCopyKeys(storage) {
 export async function preserveRawCopy(rawText, tag, storage = defaultStorage()) {
   if (typeof rawText !== "string") return { ok: true, key: null }; // nothing there to preserve
   const key = `${SAFETY_COPY_PREFIX}${tag}-${Date.now()}`;
-  let res = null;
+  let res;
   try { res = await storage.set(key, rawText, false); } catch (e) { res = null; }
   if (!res) {
     // Possibly full: make room by dropping the oldest copy, then try once more.
@@ -75,9 +75,10 @@ export async function restoreFromBackupText(text, storage = defaultStorage()) {
 }
 
 // Saves text to a file via a download. (Used for exporting raw data and set-aside records.)
-export function downloadTextFile(filename, text, doc = typeof document !== "undefined" ? document : null) {
+// Saves `text` as a downloaded file. Used for every "export" in the app (backups, set-aside records, the CSV).
+export function downloadTextFile(filename, text, doc = typeof document !== "undefined" ? document : null, mimeType = "application/json") {
   if (!doc) return false;
-  const blob = new Blob([text], { type: "application/json" });
+  const blob = new Blob([text], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = doc.createElement("a");
   a.href = url;

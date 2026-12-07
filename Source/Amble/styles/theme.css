@@ -1,5 +1,3 @@
-/* ---------------------------------- CSS ---------------------------------- */
-export const CSS = `
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; }
 #root { height: 100%; }
@@ -261,7 +259,6 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .acc-card[draggable="true"]:active { cursor:grabbing; }
 .acc-card-dragging { opacity:0.4; }
 .acc-card-drop-target { border-color: var(--brass); border-style: dashed; }
-.card-chevron { color: var(--text-faint); flex-shrink:0; }
 .acc-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
 .acc-icon { background: var(--surface-2); border-radius:8px; width:34px; height:34px; display:flex; align-items:center; justify-content:center; }
 .acc-name { font-weight:600; font-size:14.5px; }
@@ -329,7 +326,6 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .budget-card-stats { display:flex; gap:28px; flex-wrap:wrap; }
 .budget-stat-label { font-size:11px; color:var(--text-faint); text-transform:uppercase; letter-spacing:0.04em; }
 .budget-stat-value { font-family:'JetBrains Mono Variable',monospace; font-size:16.5px; font-weight:600; margin-top:2px; }
-.budget-card-cats { display:flex; gap:6px; flex-wrap:wrap; }
 .budget-card-footer { display:flex; justify-content:flex-end; }
 .budget-card-catlist { border-top:1px solid var(--border); padding-top:10px; }
 .budgets-pagination { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding-top:4px; }
@@ -447,7 +443,6 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .plan-list-meta { font-size:12px; white-space:nowrap; }
 .plan-list-empty { margin:0; padding:14px 0 6px; text-align:center; }
 .plan-list-empty-action { display:flex; justify-content:center; padding:4px 0 8px; }
-.plan-list-toggle { margin-top:10px; }
 .plan-row-list { display:flex; flex-direction:column; gap:8px; }
 .plan-row { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; cursor:pointer; transition:border-color .15s, background .15s; min-width:0; }
 .plan-row:hover { border-color:var(--brass); background:var(--surface-2); }
@@ -687,7 +682,6 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .theme-mode-seg { flex:0 0 auto; }
 .theme-mode-seg .seg-btn { white-space:nowrap; padding:7px 12px; }
 .settings-row-label { font-size:13.5px; font-weight:500; margin-bottom:2px; }
-.more-tab-placeholder { margin:0; }
 
 .about-card { display:flex; flex-direction:column; gap:16px; }
 .about-brand { display:flex; align-items:center; gap:14px; }
@@ -776,4 +770,3 @@ textarea.input { resize:vertical; min-height:72px; line-height:1.45; }
   .content { padding:18px; }
   .topbar { padding:16px 18px; }
 }
-`;

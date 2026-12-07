@@ -19,6 +19,12 @@ import { validateState } from "./validate";
 //   - If the write fails (disk full, permissions...): the status becomes an error the app shows, saving is
 //     retried with a growing delay, and the data stays safely in memory in the meantime.
 // Only one save is ever in flight; changes that arrive meanwhile are coalesced into the next one.
+//
+// Every save rewrites the whole file (and re-checks it), so a burst of quick changes - dragging things around,
+// ticking several bills off - would otherwise write the same large file once per click. With `saveDelayMs` set,
+// the first change starts a short timer and every change made before it fires is saved together in one write.
+// The delay is short, and anything that could lose the data - closing the window, hiding it, another window's
+// change arriving, the retry button - saves immediately, so it never waits on the timer.
 
 const noop = () => {};
 
@@ -42,6 +48,7 @@ export function createPersistence({
   clearTimer = (id) => clearTimeout(id),
   retryDelaysMs = [3000, 10000, 30000],
   maxMergeAttempts = 5,
+  saveDelayMs = 0, // 0 = save as soon as a change arrives (the default); > 0 = group changes made within this many ms
 }) {
   let latest = null; // the app's current data (what should be stored)
   let base = null; // parsed data matching the stored version we know about
@@ -50,6 +57,7 @@ export function createPersistence({
   let inFlight = null; // promise of the running save loop
   let dirty = false;
   let retryTimer = null;
+  let saveTimer = null; // the "group nearby changes" timer (see saveDelayMs)
   let retryCount = 0;
   let pendingBackupReason = null;
   let stopped = false;
@@ -61,6 +69,7 @@ export function createPersistence({
   };
 
   const clearRetry = () => { if (retryTimer !== null) { clearTimer(retryTimer); retryTimer = null; } };
+  const clearSaveTimer = () => { if (saveTimer !== null) { clearTimer(saveTimer); saveTimer = null; } };
 
   function scheduleRetry() {
     clearRetry();
@@ -202,6 +211,18 @@ export function createPersistence({
     // Call whenever the app's data changes.
     update(state) {
       latest = state;
+      if (saveDelayMs > 0 && !stopped) {
+        // Not saved yet: it will be, within saveDelayMs, together with any other changes made meanwhile.
+        // (A timer that is already running just picks the newest data up when it fires.)
+        if (saveTimer === null) saveTimer = setTimer(() => { saveTimer = null; flush(); }, saveDelayMs);
+        return Promise.resolve();
+      }
+      return flush();
+    },
+
+    // Save any waiting change right now instead of waiting for the grouping timer (the window being hidden).
+    flushNow() {
+      clearSaveTimer();
       return flush();
     },
 
@@ -216,6 +237,7 @@ export function createPersistence({
 
     // Save right now, synchronously. For use only while the window is closing, when an async save might not finish.
     flushSync() {
+      clearSaveTimer();
       if (stopped || latest === null || typeof storage.writeSync !== "function") return false;
       for (let attempt = 0; attempt < 3; attempt++) {
         const json = JSON.stringify(latest);
@@ -239,10 +261,10 @@ export function createPersistence({
     requestBackup(reason) { pendingBackupReason = reason; },
 
     // Try again now (the banner's "Retry" button).
-    retry() { retryCount = 0; clearRetry(); return flush(); },
+    retry() { retryCount = 0; clearRetry(); clearSaveTimer(); return flush(); },
 
     getStatus: () => status,
 
-    stop() { stopped = true; clearRetry(); },
+    stop() { stopped = true; clearRetry(); clearSaveTimer(); },
   };
 }

@@ -45,7 +45,7 @@ const textOf = (node) => (typeof node === "string" ? node : (node.children || []
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); };
 async function mount() {
   let renderer;
-  await act(async () => { renderer = TestRenderer.create(<App />); });
+  await act(async () => { renderer = TestRenderer.create(<App saveDelayMs={0} />); });
   await settle();
   return renderer;
 }
@@ -113,6 +113,8 @@ describe("<App/> import", () => {
   const goToMore = async (r) => {
     const more = r.root.findAll((n) => n.type === "button" && /^More\d?$/.test(textOf(n).trim()))[0];
     await act(async () => { more.props.onClick(); });
+    // The More screen is loaded on demand (React.lazy), so wait until it has actually appeared.
+    for (let i = 0; i < 100 && r.root.findAllByType(MoreView).length === 0; i++) await settle();
   };
   const fileOf = (name, text) => ({ name, text: async () => text });
   const backup = (mut = (s) => s) => JSON.stringify({ app: "amble-finance", version: 1, exportedAt: "x", data: mut(goodState()) });

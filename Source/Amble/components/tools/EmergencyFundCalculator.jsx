@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  Target, PiggyBank, Calculator, ArrowLeft, ShieldCheck
+  Target, PiggyBank, ArrowLeft, ShieldCheck
 } from "lucide-react";
 import { StatCard } from "../common/StatCard";
 import { useAccountAmountField } from "../../hooks/useAccountAmountField";
@@ -41,7 +41,6 @@ export function EmergencyFundCalculator({ onBack, accounts, balances, transactio
     } else if (expenseMode === "average" && expenseHistory.monthsUsed > 0) {
       setExpenses(Math.round(expenseHistory.averageAmount * 100) / 100);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expenseMode, expenseHistory.lastMonthAmount, expenseHistory.averageAmount, expenseHistory.hasLastMonth, expenseHistory.monthsUsed]);
 
   const result = useMemo(() => {

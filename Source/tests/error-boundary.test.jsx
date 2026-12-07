@@ -120,10 +120,10 @@ describe("RecoveryScreen", () => {
     expect(html).toContain("Try loading again");
   });
 
-  it("works with no error object, and brings its own styles (App's are gone when it's shown)", () => {
+  it("works with no error object, and relies on the global stylesheet (loaded by main.jsx), not an inline copy", () => {
     const html = render({ reason: "crash" });
     expect(html).not.toContain("Technical details");
-    expect(html).toContain("<style>");
+    expect(html).not.toContain("<style>");
     expect(html).toContain("recovery-card");
   });
 });

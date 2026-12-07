@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import {
   Wallet, Plus, Archive
 } from "lucide-react";
@@ -6,12 +6,11 @@ import { EmptyState } from "../common/EmptyState";
 import { ACCOUNT_ICONS, ACCOUNT_LABELS } from "../../constants";
 import { isDebtAccount, sortedAccountsList } from "../../state/accounts";
 import { fmt } from "../../utils/format";
+import { useDragReorder } from "../../hooks/useDragReorder";
 
 export function AccountsView({ accounts, balances, onAdd, onEdit, onReorder, onViewClosed }) {
-  // Tracks the id of the account currently being dragged, so the card under the
-  // cursor can be highlighted as a drop target.
-  const [dragId, setDragId] = useState(null);
-  const [overId, setOverId] = useState(null);
+  // Tracks which account card is being dragged, so the card under the cursor can be highlighted as a drop target.
+  const drag = useDragReorder(onReorder);
 
   if (accounts.length === 0) {
     return <EmptyState icon={Wallet} title="No accounts yet" message="Add a cash, bank, asset, credit card, or loan account to begin tracking balances." actionLabel="Add account" onAction={onAdd} />;
@@ -38,21 +37,12 @@ export function AccountsView({ accounts, balances, onAdd, onEdit, onReorder, onV
           return (
             <div
               key={a.id}
-              className={`acc-card ${dragId === a.id ? "acc-card-dragging" : ""} ${overId === a.id && dragId && dragId !== a.id ? "acc-card-drop-target" : ""}`}
+              className={`acc-card ${drag.dragging(a.id) ? "acc-card-dragging" : ""} ${drag.dropTarget(a.id) ? "acc-card-drop-target" : ""}`}
               role="button"
               tabIndex={0}
               onClick={() => onEdit(a)}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onEdit(a); } }}
-              draggable
-              onDragStart={() => setDragId(a.id)}
-              onDragEnd={() => { setDragId(null); setOverId(null); }}
-              onDragOver={(e) => { e.preventDefault(); if (a.id !== overId) setOverId(a.id); }}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (dragId && dragId !== a.id) onReorder(dragId, a.id);
-                setDragId(null);
-                setOverId(null);
-              }}
+              {...drag.rowProps(a.id)}
             >
               <div className="acc-top">
                 <div className="acc-icon" style={{ color: `var(--${isDebt ? "rust" : a.type === "savings" ? "brass" : "teal"})` }}><Icon size={20} /></div>

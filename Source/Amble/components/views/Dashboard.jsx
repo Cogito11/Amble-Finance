@@ -1,32 +1,67 @@
-import React, { useMemo } from "react";
+import React, { Suspense, lazy, useMemo } from "react";
 import {
   Wallet, ArrowUpRight, ArrowDownRight, ArrowRightLeft, CreditCard, Sliders, ChevronRight
 } from "lucide-react";
-import {
-  PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, AreaChart, Area
-} from "recharts";
 import { EmptyState } from "../common/EmptyState";
 import { Gauge } from "../common/Gauge";
 import { StatCard } from "../common/StatCard";
-import { budgetTotalSpent } from "./StatusView";
+import { BudgetProgress } from "../common/BudgetProgress";
 import { ACCOUNT_ICONS, ACCOUNT_LABELS, DASHBOARD_WIDGETS, defaultWidgetPrefs } from "../../constants";
 import { isDebtAccount, sortedAccountsList } from "../../state/accounts";
-import { accountTotals, netWorthAtDates, sumAmounts, sumAmountsOfType } from "../../state/totals";
-import { categorySpend, budgetAllocated } from "../../state/categories";
-import { currentMonthKey, isWithinRolling30Days, monthKeyOf, toLocalDateStr, todayStr } from "../../utils/dates";
+import { accountTotals, incomeExpenseByMonth, netWorthTrend } from "../../state/totals";
+import { budgetProgress, categorySpend, rolling30Expenses } from "../../state/categories";
+import { currentMonthKey, toLocalDateStr, todayStr } from "../../utils/dates";
 import { fmt, fmtDate } from "../../utils/format";
-import { roundMoney } from "../../utils/money";
-import { sortTransactionsNewestFirst } from "../../utils/misc";
+import { sumMoney } from "../../utils/money";
+import { newestTransactions } from "../../utils/misc";
+
+// The charting library is the largest part of the app, so the three charts are loaded on demand (as their own
+// file) rather than before the first paint. The cards around them draw immediately; each chart fills its
+// reserved space a moment later (it loads from the local app files, so there's no network wait).
+const NetWorthChart = lazy(() => import("./DashboardCharts").then((m) => ({ default: m.NetWorthChart })));
+const SpendingPieChart = lazy(() => import("./DashboardCharts").then((m) => ({ default: m.SpendingPieChart })));
+const IncomeExpenseChart = lazy(() => import("./DashboardCharts").then((m) => ({ default: m.IncomeExpenseChart })));
+const ChartFallback = ({ height }) => <div style={{ height }} aria-hidden="true" />;
 
 /* ---------------------------------- dashboard ---------------------------------- */
-export function Dashboard({ accounts, categories, transactions, balances, budgets, onAdd, onGoTx, onNavigate, widgets, onCustomize }) {
+export function Dashboard({ accounts, categories, transactions, balances, budgets, onGoTx, onNavigate, widgets, onCustomize }) {
   const w = widgets || defaultWidgetPrefs();
   const { netWorth, totalAssets, totalDebt } = accountTotals(accounts, balances);
 
+  const today = todayStr();
   const cmk = currentMonthKey();
-  const monthTx = transactions.filter((t) => monthKeyOf(t.date) === cmk);
-  const monthIncome = sumAmountsOfType(monthTx, "income");
-  const monthExpense = sumAmountsOfType(monthTx, "expense");
+
+  // Everything below that walks the whole transaction list is memoized on the data it reads, so re-rendering the
+  // Dashboard for an unrelated reason (a dialog opening, a preference changing) costs nothing, and a widget
+  // that's switched off doesn't pay for its numbers at all. (Hooks stay above the early returns further down.)
+
+  // Income and expenses for the last 6 months, in one pass: feeds both the "This month, net" card and the bar chart.
+  const monthly = useMemo(() => {
+    const months = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(1);
+      d.setMonth(d.getMonth() - i);
+      months.push({ key: toLocalDateStr(d).slice(0, 7), label: d.toLocaleString("default", { month: "short" }) });
+    }
+    const totals = incomeExpenseByMonth(transactions, months.map((m) => m.key));
+    return { rows: months.map((m) => ({ month: m.label, ...totals.get(m.key) })), current: totals.get(cmk) || { income: 0, expense: 0 } };
+  }, [transactions, cmk]);
+  const monthNet = sumMoney([monthly.current.income, -monthly.current.expense]);
+
+  // The last 30 days of expenses, grouped by top-level category (shared with the Status page's breakdown).
+  // `today` is a deliberate dependency: the 30-day window slides with the calendar day, so the result must be rebuilt when the day changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const rolling30 = useMemo(() => rolling30Expenses(categories, transactions), [categories, transactions, today]);
+
+  const netWorthChart = useMemo(
+    () => (w.netWorthTrend ? netWorthTrend({ accounts, transactions, netWorth }) : null),
+    // `today` is a deliberate dependency: the chart's window ends today, so it must be rebuilt when the day changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [w.netWorthTrend, accounts, transactions, netWorth, today]
+  );
+
+  const recent = useMemo(() => (w.recent ? newestTransactions(transactions, 6) : []), [w.recent, transactions]);
 
   const activeBudget = (budgets || []).find((b) => b.active) || null;
   const activeBudgetId = activeBudget?.id;
@@ -37,16 +72,15 @@ export function Dashboard({ accounts, categories, transactions, balances, budget
   const budgeted = expenseCats.filter((c) => c.limit > 0 && (!c.planId || c.planId === activeBudgetId));
   // Gauges track all-time spend for dated budgets, and a rolling 30 days for
   // everything else (undated budgets and general categories) — see categorySpend.
-  const catSpend = budgeted.map((c) => ({
+  const catSpend = w.budgetGauges ? budgeted.map((c) => ({
     ...c,
     spent: categorySpend(c, transactions, budgets, categories),
-  })).sort((a, b) => (b.spent / (b.limit || 1)) - (a.spent / (a.limit || 1))).slice(0, 4);
+  })).sort((a, b) => (b.spent / (b.limit || 1)) - (a.spent / (a.limit || 1))).slice(0, 4) : [];
 
   // "Uncategorized" isn't tied to any budget, so — like any category with no time
   // frame — its gauge is scoped to a rolling 30 days rather than the calendar month.
-  const rolling30Tx = transactions.filter((t) => t.type === "expense" && isWithinRolling30Days(t.date));
-  const uncategorizedSpentRolling = sumAmounts(rolling30Tx.filter((t) => !t.categoryId));
-  const rolling30Expense = sumAmounts(rolling30Tx);
+  const uncategorizedSpentRolling = rolling30.uncategorized;
+  const rolling30Expense = rolling30.total;
 
   // With a budget active: same rule as the budget gauges above - general categories
   // + the active budget's categories only, so a deactivated budget's spend doesn't
@@ -60,130 +94,25 @@ export function Dashboard({ accounts, categories, transactions, balances, budget
   // it mirrors the Status tab's "Last 30 days" breakdown: every rolling-30-day
   // expense grouped by its top-level category (itemized sub-expenses roll up into
   // their parent), plus a real Uncategorized slice for spend with no category.
-  const pieData = activeBudget
-    ? expenseCats
+  let pieData = [];
+  if (w.categoryPie) {
+    if (activeBudget) {
+      pieData = expenseCats
         .filter((c) => !c.planId || c.planId === activeBudgetId)
-        .map((c) => ({
-          name: c.name, color: c.color,
-          value: categorySpend(c, transactions, budgets, categories),
-        })).filter((d) => d.value > 0)
-    : (() => {
-        const byTopCategory = {};
-        rolling30Tx.forEach((t) => {
-          if (!t.categoryId) return;
-          const cat = categories.find((c) => c.id === t.categoryId);
-          const top = cat ? (cat.parentCategoryId ? categories.find((c) => c.id === cat.parentCategoryId) : cat) : null;
-          if (!top) return;
-          byTopCategory[top.id] = roundMoney((byTopCategory[top.id] || 0) + t.amount);
-        });
-        const rows = Object.entries(byTopCategory).map(([id, value]) => {
-          const cat = categories.find((c) => c.id === id);
-          return { name: cat?.name || "Unknown", color: cat?.color || "var(--text-faint)", value };
-        });
-        if (uncategorizedSpentRolling > 0) {
-          rows.push({ name: "Uncategorized", color: "var(--text-faint)", value: uncategorizedSpentRolling });
-        }
-        return rows;
-      })();
-
-  const trendData = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(1);
-    d.setMonth(d.getMonth() - i);
-    const key = toLocalDateStr(d).slice(0, 7);
-    const label = d.toLocaleString("default", { month: "short" });
-    const tx = transactions.filter((t) => monthKeyOf(t.date) === key);
-    trendData.push({
-      month: label,
-      income: sumAmountsOfType(tx, "income"),
-      expense: sumAmountsOfType(tx, "expense"),
-    });
-  }
-
-  // Net worth over time, at exact granularity: one point for every date in the
-  // last 6 months that actually has a transaction, instead of a single sampled
-  // value per month. Each point is net worth as of the end of that date,
-  // reconstructed from every transaction dated on or before it (see
-  // netWorthAtDates), at the resolution of individual transaction dates rather
-  // than month boundaries.
-  const dateToTs = (isoDate) => new Date(`${isoDate}T00:00:00`).getTime();
-  const today = todayStr();
-  const nwTodayTs = dateToTs(today);
-
-  // The 1st of each of the last 6 months. Used both as explicit x-axis tick
-  // marks and as guaranteed "anchor" data points below, so every month has
-  // something to hover even in months with zero transactions.
-  const nwMonthStarts = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    d.setDate(1);
-    d.setMonth(d.getMonth() - i);
-    nwMonthStarts.push(toLocalDateStr(d));
-  }
-  const nwWindowStart = nwMonthStarts[0];
-  const nwWindowStartTs = dateToTs(nwWindowStart);
-
-  // Every date the chart needs a point for: the start of each month (so a
-  // quiet month still shows its carried-forward value on hover, instead of
-  // just a long gap the line has to interpolate across) plus every date that
-  // actually has a transaction. Multiple transactions on the same day still
-  // collapse into a single point.
-  //
-  // Memoized: this walks every transaction, and the Dashboard re-renders on any
-  // change elsewhere in the app. The month starts only change when the window
-  // start does, so nwWindowStart covers them in the dependency list.
-  const netWorthTrendData = useMemo(() => {
-    const txDatesInWindow = transactions.filter((t) => t.date >= nwWindowStart && t.date <= today).map((t) => t.date);
-    const allDatesInWindow = Array.from(new Set([...nwMonthStarts, ...txDatesInWindow])).sort();
-    const values = netWorthAtDates(accounts, transactions, allDatesInWindow);
-    const series = allDatesInWindow.map((date, i) => ({ date, t: dateToTs(date), netWorth: values[i] }));
-    // Always end on today's actual net worth, even on a day with no transactions,
-    // so the line reflects the current balance rather than stopping early.
-    if (series[series.length - 1].date !== today) {
-      series.push({ date: today, t: nwTodayTs, netWorth });
+        .map((c) => ({ name: c.name, color: c.color, value: categorySpend(c, transactions, budgets, categories) }))
+        .filter((d) => d.value > 0);
+    } else {
+      pieData = rolling30.byCategory.map((r) => ({ name: r.name, color: r.color || "var(--text-faint)", value: r.spent }));
+      if (uncategorizedSpentRolling > 0) pieData.push({ name: "Uncategorized", color: "var(--text-faint)", value: uncategorizedSpentRolling });
     }
-    return series;
-  }, [accounts, transactions, nwWindowStart, today, netWorth]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
-  // Explicit x-axis ticks: the 1st of each of the last 6 months. Left to its
-  // own auto-generation on a numeric time domain, Recharts (combined with
-  // minTickGap) tended to collapse down to just the first/last tick, so the
-  // month markers are pinned explicitly instead.
-  const nwMonthTicks = nwMonthStarts.map(dateToTs);
+  const activeBudgetProgress = activeBudget && w.budgetProgress ? budgetProgress(activeBudget, transactions, budgets, categories) : null;
 
-
-  // By default a value axis starts at 0, which flattens a high net worth's small
-  // month-to-month swings into an almost-straight line. Instead, raise the floor to
-  // just under the lowest value in the series (with a little padding above/below so
-  // the line never touches the edges), leaving the top essentially as-is.
-  const nwValues = netWorthTrendData.map((d) => d.netWorth);
-  const nwMin = Math.min(...nwValues);
-  const nwMax = Math.max(...nwValues);
-  const nwRange = nwMax - nwMin;
-  const nwPadding = nwRange > 0 ? nwRange * 0.15 : Math.max(Math.abs(nwMax) * 0.05, 50);
-  const nwFloor = nwMin - nwPadding;
-  // Net worth is usually non-negative, so a padded floor that dips below 0 just
-  // reads as a confusing negative axis label. Clamp it at 0 — unless net worth
-  // itself actually went negative, in which case flooring at 0 would clip that
-  // real data off the chart, so let the floor track it in that case.
-  const nwDomain = [nwMin < 0 ? nwFloor : Math.max(0, nwFloor), nwMax + nwPadding];
-  // Since nwDomain's bounds are arbitrary (not "round" numbers), letting the axis
-  // auto-generate ticks can produce an uneven extra gridline wedged in near the
-  // bottom. Pinning exactly 3 ticks — floor, midpoint, ceiling — keeps the grid to
-  // a clean top/middle/bottom with nothing stray in between.
-  const nwTicks = [nwDomain[0], (nwDomain[0] + nwDomain[1]) / 2, nwDomain[1]];
-
-  const activeBudgetBudgeted = activeBudget ? budgetAllocated(activeBudget) : 0;
-  const activeBudgetSpent = activeBudget ? budgetTotalSpent(activeBudget, transactions, budgets, categories) : 0;
-  const activeBudgetRemaining = activeBudgetBudgeted - activeBudgetSpent;
-  const activeBudgetPct = activeBudgetBudgeted > 0 ? activeBudgetSpent / activeBudgetBudgeted : 0;
-  const activeBudgetBarColor = activeBudgetPct > 1 ? "var(--rust)" : activeBudgetPct > 0.85 ? "var(--amber)" : "var(--teal)";
-
-  const recent = sortTransactionsNewestFirst(transactions).slice(0, 6);
-  const catName = (id) => categories.find((c) => c.id === id)?.name || "Uncategorized";
-  const accName = (id) => accounts.find((a) => a.id === id)?.name || "—";
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
+  const accountById = new Map(accounts.map((a) => [a.id, a]));
+  const catName = (id) => categoryById.get(id)?.name || "Uncategorized";
+  const accName = (id) => accountById.get(id)?.name || "—";
 
   if (accounts.length === 0) {
     return <EmptyState icon={Wallet} title="Set up your first account" message="Add a cash, bank, asset, credit card, or loan account to start tracking your money." actionLabel="Add account" onAction={onGoTx} />;
@@ -212,7 +141,7 @@ export function Dashboard({ accounts, categories, transactions, balances, budget
           <StatCard label="Net worth" value={fmt(netWorth)} tone="brass" icon={Wallet} />
           <StatCard label="Total assets" value={fmt(totalAssets)} tone="teal" icon={ArrowUpRight} />
           <StatCard label="Total debt" value={fmt(totalDebt)} tone={totalDebt === 0 ? "teal" : "rust"} icon={CreditCard} />
-          <StatCard label="This month, net" value={fmt(monthIncome - monthExpense)} tone={monthIncome - monthExpense >= 0 ? "teal" : "rust"} icon={monthIncome - monthExpense >= 0 ? ArrowUpRight : ArrowDownRight} />
+          <StatCard label="This month, net" value={fmt(monthNet)} tone={monthNet >= 0 ? "teal" : "rust"} icon={monthNet >= 0 ? ArrowUpRight : ArrowDownRight} />
         </div>
       )}
 
@@ -255,39 +184,7 @@ export function Dashboard({ accounts, categories, transactions, balances, budget
               {activeBudget ? (
                 <div className="dash-budget">
                   <div className="dash-budget-name">{activeBudget.name}</div>
-                  <div className="dash-budget-bar-track">
-                    <div className="dash-budget-bar-fill" style={{ width: `${Math.min(activeBudgetPct, 1) * 100}%`, background: activeBudgetBarColor }} />
-                    <div className="dash-budget-bar-ticks">
-                      <span className="dash-budget-bar-tick" style={{ left: "25%" }} />
-                      <span className="dash-budget-bar-tick" style={{ left: "50%" }} />
-                      <span className="dash-budget-bar-tick" style={{ left: "75%" }} />
-                    </div>
-                  </div>
-                  <div className="dash-budget-bar-scale">
-                    <span>0%</span>
-                    <span>25%</span>
-                    <span>50%</span>
-                    <span>75%</span>
-                    <span>100%</span>
-                  </div>
-                  <div className="budget-summary-bar">
-                    <div>
-                      <span className="muted">Budgeted</span>
-                      <strong>{fmt(activeBudgetBudgeted)}</strong>
-                    </div>
-                    <div>
-                      <span className="muted">Spent</span>
-                      <strong>{fmt(activeBudgetSpent)}</strong>
-                    </div>
-                    <div>
-                      <span className="muted">Remaining</span>
-                      <strong className={activeBudgetRemaining < 0 ? "tone-rust" : "tone-teal"}>{fmt(activeBudgetRemaining)}</strong>
-                    </div>
-                    <div className="budget-summary-pct">
-                      <span className="muted">% Spent</span>
-                      <strong className={activeBudgetPct > 1 ? "tone-rust" : activeBudgetPct > 0.85 ? "tone-amber" : "tone-teal"}>{Math.round(activeBudgetPct * 100)}%</strong>
-                    </div>
-                  </div>
+                  <BudgetProgress progress={activeBudgetProgress} />
                 </div>
               ) : (
                 <div className="chart-empty">No active budget. Set one as active in Budgets to track it here.</div>
@@ -320,48 +217,9 @@ export function Dashboard({ accounts, categories, transactions, balances, budget
       {w.netWorthTrend && (
         <div className="card">
           <div className="card-title">Net worth, last 6 months</div>
-          <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={netWorthTrendData}>
-              <defs>
-                <linearGradient id="netWorthFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--brass)" stopOpacity={0.35} />
-                  <stop offset="100%" stopColor="var(--brass)" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-              <XAxis
-                dataKey="t"
-                type="number"
-                scale="time"
-                domain={[nwWindowStartTs, nwTodayTs]}
-                ticks={nwMonthTicks}
-                interval={0}
-                stroke="var(--text-faint)"
-                fontSize={12}
-                tickLine={false}
-                axisLine={{ stroke: "var(--border)" }}
-                tickFormatter={(ts) => new Date(ts).toLocaleString("default", { month: "short" })}
-              />
-              <YAxis
-                domain={nwDomain}
-                ticks={nwTicks}
-                stroke="var(--text-faint)"
-                fontSize={12}
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(v) => `${v < 0 ? "-" : ""}$${Math.abs(v) >= 1000 ? (Math.abs(v) / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(Math.abs(v))}`}
-                width={48}
-              />
-              <Tooltip
-                formatter={(v) => fmt(v)}
-                labelFormatter={(ts) => new Date(ts).toLocaleDateString("default", { month: "short", day: "numeric", year: "numeric" })}
-                contentStyle={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)" }}
-                itemStyle={{ color: "var(--text)" }}
-                labelStyle={{ color: "var(--text)" }}
-              />
-              <Area type="stepAfter" dataKey="netWorth" stroke="var(--brass)" strokeWidth={2.5} fill="url(#netWorthFill)" dot={false} activeDot={{ r: 5 }} />
-            </AreaChart>
-          </ResponsiveContainer>
+          <Suspense fallback={<ChartFallback height={200} />}>
+            <NetWorthChart trend={netWorthChart} />
+          </Suspense>
         </div>
       )}
 
@@ -378,14 +236,9 @@ export function Dashboard({ accounts, categories, transactions, balances, budget
               ) : (
                 <div className="pie-wrap">
                   <div className="pie-chart-wrap">
-                    <ResponsiveContainer width="100%" height={200}>
-                      <PieChart>
-                        <Pie data={pieData} dataKey="value" nameKey="name" innerRadius="60%" outerRadius="92%" paddingAngle={2}>
-                          {pieData.map((d, i) => <Cell key={i} fill={d.color} stroke="var(--surface)" strokeWidth={2} />)}
-                        </Pie>
-                        <Tooltip formatter={(v) => fmt(v)} contentStyle={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)" }} itemStyle={{ color: "var(--text)" }} labelStyle={{ color: "var(--text)" }} />
-                      </PieChart>
-                    </ResponsiveContainer>
+                    <Suspense fallback={<ChartFallback height={200} />}>
+                      <SpendingPieChart data={pieData} />
+                    </Suspense>
                   </div>
                   <div className="pie-legend">
                     {[...pieData].sort((a, b) => b.value - a.value).map((d, i) => (
@@ -404,16 +257,9 @@ export function Dashboard({ accounts, categories, transactions, balances, budget
           {showTrend && (
             <div className="card">
               <div className="card-title">Income vs. expenses, last 6 months</div>
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={trendData} barGap={2}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis dataKey="month" stroke="var(--text-faint)" fontSize={12} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-                  <YAxis stroke="var(--text-faint)" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(v) => `$${v >= 1000 ? (v / 1000) + "k" : v}`} width={44} />
-                  <Tooltip formatter={(v) => fmt(v)} contentStyle={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)" }} itemStyle={{ color: "var(--text)" }} labelStyle={{ color: "var(--text)" }} cursor={{ fill: "var(--brass-soft)" }} />
-                  <Bar dataKey="income" fill="var(--teal)" radius={[3, 3, 0, 0]} maxBarSize={18} />
-                  <Bar dataKey="expense" fill="var(--rust)" radius={[3, 3, 0, 0]} maxBarSize={18} />
-                </BarChart>
-              </ResponsiveContainer>
+              <Suspense fallback={<ChartFallback height={220} />}>
+                <IncomeExpenseChart data={monthly.rows} />
+              </Suspense>
             </div>
           )}
         </div>
@@ -442,11 +288,11 @@ export function Dashboard({ accounts, categories, transactions, balances, budget
                         <div className="pill-group">
                           <span className="pill"><ArrowRightLeft size={12} /> {accName(t.accountId)} → {accName(t.toAccountId)}</span>
                           {t.categoryId && (
-                            <span className="pill" style={{ borderColor: categories.find((c) => c.id === t.categoryId)?.color || "var(--border)" }}>{catName(t.categoryId)}</span>
+                            <span className="pill" style={{ borderColor: categoryById.get(t.categoryId)?.color || "var(--border)" }}>{catName(t.categoryId)}</span>
                           )}
                         </div>
                       ) : (
-                        <span className="pill" style={{ borderColor: categories.find((c) => c.id === t.categoryId)?.color || "var(--border)" }}>{catName(t.categoryId)}</span>
+                        <span className="pill" style={{ borderColor: categoryById.get(t.categoryId)?.color || "var(--border)" }}>{catName(t.categoryId)}</span>
                       )}
                     </td>
                     <td className="muted">{accName(t.accountId)}</td>

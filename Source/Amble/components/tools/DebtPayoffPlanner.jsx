@@ -5,6 +5,7 @@ import {
 import {
   ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid, LineChart, Line, Legend
 } from "recharts";
+import { TOOLTIP_PROPS } from "../common/charts";
 import { EmptyState } from "../common/EmptyState";
 import { StatCard } from "../common/StatCard";
 import { fmt, fmtMonths } from "../../utils/format";
@@ -223,7 +224,7 @@ export function DebtPayoffPlanner({ onBack, accounts, balances }) {
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                   <XAxis dataKey="month" tickFormatter={(m) => `Mo ${m}`} tick={{ fontSize: 11 }} stroke="var(--text-faint)" />
                   <YAxis tickFormatter={(v) => fmt(v)} tick={{ fontSize: 11 }} stroke="var(--text-faint)" width={70} />
-                  <Tooltip formatter={(v) => fmt(v)} labelFormatter={(m) => `Month ${m}`} contentStyle={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)" }} itemStyle={{ color: "var(--text)" }} labelStyle={{ color: "var(--text)" }} />
+                  <Tooltip formatter={(v) => fmt(v)} labelFormatter={(m) => `Month ${m}`} {...TOOLTIP_PROPS} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
                   <Line type="monotone" dataKey="snowball" name="Snowball" stroke="var(--brass)" strokeWidth={2} dot={false} />
                   <Line type="monotone" dataKey="avalanche" name="Avalanche" stroke="var(--teal)" strokeWidth={2} dot={false} />

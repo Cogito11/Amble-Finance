@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import React, { Suspense, lazy, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   Plus, Loader2, MoreHorizontal, Sliders, ExternalLink, ArrowLeft
 } from "lucide-react";
@@ -17,17 +17,14 @@ import { SidebarSettingsModal } from "./components/modals/SidebarSettingsModal";
 import { StatusSettingsModal } from "./components/modals/StatusSettingsModal";
 import { BillModal } from "./components/modals/BillModal";
 import { GoalModal } from "./components/modals/GoalModal";
-import { ToolsView } from "./components/tools/ToolsView";
-import { TaxesView } from "./components/taxes/TaxesView";
 import { AccountsView } from "./components/views/AccountsView";
 import { StatusView } from "./components/views/StatusView";
 import { Dashboard } from "./components/views/Dashboard";
-import { MoreView } from "./components/views/MoreView";
 import { BudgetsView } from "./components/views/BudgetsView";
 import { TransactionsView } from "./components/views/TransactionsView";
 import { PlanView } from "./components/views/PlanView";
 import { NAV_ITEMS, SIDEBAR_KEY, STATUS_KEY, STATUS_SECTIONS, STORAGE_KEY, THEME_KEY, VIEW_TITLES, WIDGETS_KEY, defaultStatusPrefs, defaultWidgetPrefs } from "./constants";
-import { computeBalance, nextTopAccountOrder, sortedAccountsList } from "./state/accounts";
+import { computeBalances, nextTopAccountOrder, sortedAccountsList } from "./state/accounts";
 import { clearRemovedCategoryRefs, recolorCategoryAndChildren, refreshCategoryColors as redistributeCategoryColors, syncBudgetCategories } from "./state/categories";
 import { defaultState, nextTopBudgetOrder, rolloverDueBudgets, sortedBudgetsList } from "./state/budgets";
 import { accountTotals, netForMonth } from "./state/totals";
@@ -39,15 +36,36 @@ import { createPersistence } from "./state/persistence";
 import { appendQuarantine, clearQuarantine, quarantineExportText, readQuarantine } from "./state/quarantine";
 import { downloadTextFile } from "./state/recovery";
 import { BACKUP_APP_ID, BACKUP_VERSION, describeReport, parseBackupText } from "./state/validate";
-import { CSS } from "./styles/theme";
 import { currentMonthKey, todayStr } from "./utils/dates";
 import { sumMoney } from "./utils/money";
 import { fmt, setActiveCurrency } from "./utils/format";
-import { isTypingTarget, mergeSidebarOrder, uid } from "./utils/misc";
+import { isTypingTarget, mergeSidebarOrder, moveId, uid } from "./utils/misc";
+import { usePersistedPref } from "./hooks/usePersistedPref";
 import { navShortcutKey, navShortcutTarget, visibleNavIds } from "./utils/navigation";
 
-export default function App() {
-  const sidebarSections = [...NAV_ITEMS, { id: "more", label: "More", icon: MoreHorizontal }];
+// How long the saver waits to group a burst of changes into a single write.
+const SAVE_DELAY_MS = 300;
+
+// The calculators, the tax guide and the More screen (settings, backups, patch notes) are big and only opened
+// occasionally, so they're loaded the first time they're opened instead of with the rest of the app at startup.
+// They come from the app's own files, so the wait is a few milliseconds.
+const ToolsView = lazy(() => import("./components/tools/ToolsView").then((m) => ({ default: m.ToolsView })));
+const TaxesView = lazy(() => import("./components/taxes/TaxesView").then((m) => ({ default: m.TaxesView })));
+const MoreView = lazy(() => import("./components/views/MoreView").then((m) => ({ default: m.MoreView })));
+
+// The sidebar's sections: a constant, so it isn't rebuilt on every render.
+const sidebarSections = [...NAV_ITEMS, { id: "more", label: "More", icon: MoreHorizontal }];
+
+// Flips one section's visibility in a { order, visible } preference object.
+const toggleVisible = (prefs, id) => ({ ...prefs, visible: { ...prefs.visible, [id]: !prefs.visible[id] } });
+// Moves one section to where another sits in a { order, visible } preference object.
+const reorderPrefs = (prefs, draggedId, targetId) => {
+  const order = moveId(prefs.order, draggedId, targetId);
+  return order === prefs.order ? prefs : { ...prefs, order };
+};
+
+// `saveDelayMs` is how long the saver waits to group a burst of changes into one write; tests pass 0 to save at once.
+export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
   const [state, setState] = useState(null);
   const [loaded, setLoaded] = useState(false);
   // Set when the saved data couldn't be read. While it's set the app shows the recovery screen and
@@ -269,57 +287,20 @@ export default function App() {
     }
   }, [view]);
 
-  useEffect(() => {
-    (async () => {
-      try { await window.storage.set(THEME_KEY, JSON.stringify({ mode: themeMode }), false); }
-      catch (e) { /* silent */ }
-    })();
-  }, [themeMode]);
-
-  useEffect(() => {
-    (async () => {
-      try { await window.storage.set(WIDGETS_KEY, JSON.stringify(dashboardWidgets), false); }
-      catch (e) { /* silent */ }
-    })();
-  }, [dashboardWidgets]);
-
-  useEffect(() => {
-    (async () => {
-      try { await window.storage.set(SIDEBAR_KEY, JSON.stringify(sidebarPrefs), false); }
-      catch (e) { /* silent */ }
-    })();
-  }, [sidebarPrefs]);
-
-  useEffect(() => {
-    (async () => {
-      try { await window.storage.set(STATUS_KEY, JSON.stringify(statusPrefs), false); }
-      catch (e) { /* silent */ }
-    })();
-  }, [statusPrefs]);
+  usePersistedPref(THEME_KEY, themeMode, (mode) => ({ mode }));
+  usePersistedPref(WIDGETS_KEY, dashboardWidgets);
+  usePersistedPref(SIDEBAR_KEY, sidebarPrefs);
+  usePersistedPref(STATUS_KEY, statusPrefs);
 
   const toggleWidget = (id) => {
     setDashboardWidgets((w) => ({ ...w, [id]: !w[id] }));
   };
 
-  const toggleSidebarSection = (id) => setSidebarPrefs((prefs) => ({ ...prefs, visible: { ...prefs.visible, [id]: !prefs.visible[id] } }));
-  const reorderSidebarSection = (draggedId, targetId) => setSidebarPrefs((prefs) => {
-    const order = [...prefs.order];
-    const from = order.indexOf(draggedId);
-    const to = order.indexOf(targetId);
-    if (from < 0 || to < 0) return prefs;
-    order.splice(to, 0, order.splice(from, 1)[0]);
-    return { ...prefs, order };
-  });
+  const toggleSidebarSection = (id) => setSidebarPrefs((prefs) => toggleVisible(prefs, id));
+  const reorderSidebarSection = (draggedId, targetId) => setSidebarPrefs((prefs) => reorderPrefs(prefs, draggedId, targetId));
 
-  const toggleStatusSection = (id) => setStatusPrefs((prefs) => ({ ...prefs, visible: { ...prefs.visible, [id]: !prefs.visible[id] } }));
-  const reorderStatusSection = (draggedId, targetId) => setStatusPrefs((prefs) => {
-    const order = [...prefs.order];
-    const from = order.indexOf(draggedId);
-    const to = order.indexOf(targetId);
-    if (from < 0 || to < 0) return prefs;
-    order.splice(to, 0, order.splice(from, 1)[0]);
-    return { ...prefs, order };
-  });
+  const toggleStatusSection = (id) => setStatusPrefs((prefs) => toggleVisible(prefs, id));
+  const reorderStatusSection = (draggedId, targetId) => setStatusPrefs((prefs) => reorderPrefs(prefs, draggedId, targetId));
 
   useEffect(() => {
     // React.StrictMode runs effects twice in development; loading (which may keep safety copies and
@@ -358,6 +339,8 @@ export default function App() {
         },
         // Another window changed the data (or a save had to be merged with its changes): adopt the result.
         onRemoteState: (remoteState) => setState(remoteState),
+        // Group changes made within a third of a second into one write (see state/persistence.js).
+        saveDelayMs,
       });
       persistence.init({ state: result.state, rawText: result.rawText, rev: result.rev });
       persistenceRef.current = persistence;
@@ -376,7 +359,7 @@ export default function App() {
       if (window.storage.getInfo) window.storage.getInfo().then((info) => { if (info && info.ok) setDataInfo(info); });
       setLoaded(true);
     })();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- runs once on mount; saveDelayMs is a startup setting
 
   // Cross-window live sync. The main process tells every OTHER window when the data changed; the controller
   // re-reads the stored value and either adopts it or, if this window has unsaved changes, merges.
@@ -389,9 +372,16 @@ export default function App() {
   useEffect(() => {
     if (!loaded) return undefined;
     const flush = () => { if (persistenceRef.current) persistenceRef.current.flushSync(); };
+    // Minimizing or switching away from the window also saves anything still waiting, without waiting for the timer.
+    const flushWhenHidden = () => { if (document.visibilityState === "hidden" && persistenceRef.current) persistenceRef.current.flushNow(); };
     window.addEventListener("beforeunload", flush);
     window.addEventListener("pagehide", flush);
-    return () => { window.removeEventListener("beforeunload", flush); window.removeEventListener("pagehide", flush); };
+    document.addEventListener("visibilitychange", flushWhenHidden);
+    return () => {
+      window.removeEventListener("beforeunload", flush);
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", flushWhenHidden);
+    };
   }, [loaded]);
 
   useEffect(() => {
@@ -439,37 +429,49 @@ export default function App() {
   const anyOverlayOpen =
     txModal !== null || accModal !== null || catModal !== null || budgetModal !== null ||
     billModal !== null || goalModal !== null ||
-    widgetModalOpen || sidebarModalOpen || closedAccountsOpen || !!confirmDialog || shortcutsOpen;
+    widgetModalOpen || sidebarModalOpen || statusModalOpen || closedAccountsOpen || !!confirmDialog || shortcutsOpen;
 
-  // This must run unconditionally on every render (it's a hook), so it's declared
-  // above the loading-state early return below. It bails out immediately while
-  // data is still loading - before it touches anything that's only defined further
-  // down in this component (like exportTransactionsCSV) - so it stays safe even
-  // on that first, pre-`state` render.
+  // Keyboard shortcuts. The listeners are attached ONCE (per load) and read everything they need from
+  // `keyboardRef`, which is refreshed after every render. They used to be re-attached whenever any of ~17
+  // values changed, and the list of values was incomplete: it left out the Status settings dialog and the
+  // current transactions, so Escape could miss that dialog and Ctrl+E could export an out-of-date list.
+  // Reading the latest values from a ref fixes both and removes the constant detach/re-attach.
+  const keyboardRef = useRef(null);
+  useLayoutEffect(() => {
+    // Everything here is only touched once data has loaded (before that, parts of this component below the
+    // loading screen - like exportTransactionsCSV - don't exist yet).
+    keyboardRef.current = loaded && state ? {
+      view, txModal, accModal, catModal, budgetModal, billModal, goalModal, widgetModalOpen, sidebarModalOpen, statusModalOpen,
+      closedAccountsOpen, confirmDialog, shortcutsOpen, darkMode, anyOverlayOpen, sidebarPrefs, state, exportTransactionsCSV,
+    } : null;
+  });
+
   useEffect(() => {
-    if (!loaded || !state) return;
+    if (!loaded) return;
 
     const handleKeyDown = (e) => {
+      const c = keyboardRef.current;
+      if (!c) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key;
 
       if (key === "Escape") {
-        if (shortcutsOpen) { setShortcutsOpen(false); return; }
-        if (confirmDialog) { setConfirmDialog(null); return; }
-        if (widgetModalOpen) { setWidgetModalOpen(false); return; }
-        if (sidebarModalOpen) { setSidebarModalOpen(false); return; }
-        if (statusModalOpen) { setStatusModalOpen(false); return; }
-        if (closedAccountsOpen) { setClosedAccountsOpen(false); return; }
-        if (txModal !== null) { setTxModal(null); setPendingBillLink(null); return; }
-        if (accModal !== null) { setAccModal(null); setAccError(""); return; }
-        if (catModal !== null) { setCatModal(null); return; }
-        if (budgetModal !== null) { setBudgetModal(null); return; }
-        if (billModal !== null) { setBillModal(null); return; }
-        if (goalModal !== null) { setGoalModal(null); return; }
+        if (c.shortcutsOpen) { setShortcutsOpen(false); return; }
+        if (c.confirmDialog) { setConfirmDialog(null); return; }
+        if (c.widgetModalOpen) { setWidgetModalOpen(false); return; }
+        if (c.sidebarModalOpen) { setSidebarModalOpen(false); return; }
+        if (c.statusModalOpen) { setStatusModalOpen(false); return; }
+        if (c.closedAccountsOpen) { setClosedAccountsOpen(false); return; }
+        if (c.txModal !== null) { setTxModal(null); setPendingBillLink(null); return; }
+        if (c.accModal !== null) { setAccModal(null); setAccError(""); return; }
+        if (c.catModal !== null) { setCatModal(null); return; }
+        if (c.budgetModal !== null) { setBudgetModal(null); return; }
+        if (c.billModal !== null) { setBillModal(null); return; }
+        if (c.goalModal !== null) { setGoalModal(null); return; }
         return;
       }
 
-      if (anyOverlayOpen) return;
+      if (c.anyOverlayOpen) return;
 
       if (mod && (key === "n" || key === "N")) {
         e.preventDefault();
@@ -478,18 +480,18 @@ export default function App() {
       }
       if (mod && (key === "f" || key === "F")) {
         e.preventDefault();
-        if (view === "transactions") searchInputRef.current?.focus();
+        if (c.view === "transactions") searchInputRef.current?.focus();
         else { pendingFocusSearchRef.current = true; setView("transactions"); }
         return;
       }
       if (mod && (key === "e" || key === "E")) {
         e.preventDefault();
-        if (state.transactions.length > 0) exportTransactionsCSV();
+        if (c.state.transactions.length > 0) c.exportTransactionsCSV();
         return;
       }
       if (mod && (key === "d" || key === "D")) {
         e.preventDefault();
-        setThemeMode(darkMode ? "light" : "dark");
+        setThemeMode(c.darkMode ? "light" : "dark");
         return;
       }
       if (!mod && !isTypingTarget(document.activeElement)) {
@@ -500,7 +502,7 @@ export default function App() {
         }
         // The number keys open the Nth tab in the sidebar, so hidden tabs have no key and reordering
         // the sidebar reorders the keys.
-        const target = navShortcutTarget(key, visibleNavIds(sidebarPrefs.order, sidebarPrefs.visible, sidebarSections.map((section) => section.id)));
+        const target = navShortcutTarget(key, visibleNavIds(c.sidebarPrefs.order, c.sidebarPrefs.visible, sidebarSections.map((section) => section.id)));
         if (target) {
           setView(target);
           return;
@@ -524,7 +526,7 @@ export default function App() {
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [loaded, view, txModal, accModal, catModal, budgetModal, billModal, goalModal, widgetModalOpen, sidebarModalOpen, closedAccountsOpen, confirmDialog, shortcutsOpen, darkMode, anyOverlayOpen, state?.transactions?.length, sidebarPrefs.order, sidebarPrefs.visible]);
+  }, [loaded]);
 
   // The bill being edited was deleted elsewhere (e.g. another window): close its modal.
   // (Kept above the early return below so the hook order never changes between renders.)
@@ -536,7 +538,7 @@ export default function App() {
   // The backup list changes as Amble saves; refresh it when the More screen (which lists it) is opened.
   useEffect(() => {
     if (loaded && effectiveView === "more") refreshBackups();
-  }, [loaded, effectiveView]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loaded, effectiveView]);
 
   // Every account's balance and this month's net are derived from the whole transaction list, so they're
   // memoized: the app re-renders for plenty of reasons that don't touch the ledger (opening a dialog,
@@ -545,10 +547,14 @@ export default function App() {
   const ledgerTransactions = state ? state.transactions : null;
   const thisMonthKey = currentMonthKey();
   const balances = useMemo(() => {
-    const result = {};
-    if (ledgerAccounts && ledgerTransactions) ledgerAccounts.forEach((a) => { result[a.id] = computeBalance(a, ledgerTransactions); });
-    return result;
+    return ledgerAccounts && ledgerTransactions ? computeBalances(ledgerAccounts, ledgerTransactions) : {};
   }, [ledgerAccounts, ledgerTransactions]);
+  // The "Database size" shown on More: measured only while that screen is open, and only when the data
+  // changes (it used to re-serialize the whole saved state on every render of the app).
+  const dbSizeBytes = useMemo(
+    () => (loaded && state && effectiveView === "more" ? new Blob([JSON.stringify(state)]).size : 0),
+    [loaded, state, effectiveView],
+  );
   const netThisMonth = useMemo(
     () => (ledgerTransactions ? netForMonth(ledgerTransactions, thisMonthKey) : 0),
     [ledgerTransactions, thisMonthKey],
@@ -571,7 +577,6 @@ export default function App() {
   if (!loaded || !state) {
     return (
       <div className={`app-loading${darkMode ? " dark" : ""}`}>
-        <style>{CSS}</style>
         <Loader2 className="spin" size={22} /> Loading your data…
       </div>
     );
@@ -959,13 +964,7 @@ export default function App() {
     // Fallback for environments without the File System Access API. This can't tell
     // whether the user actually kept the downloaded file, so - same as before - it
     // marks the backup as done the moment the download is triggered.
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `amble-backup-${todayStr()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(`amble-backup-${todayStr()}.json`, json);
     setState((s) => ({ ...s, lastBackupAt: backedUpAt }));
   };
 
@@ -1047,12 +1046,15 @@ export default function App() {
   });
 
   const exportTransactionsCSV = () => {
-    const accName = (id) => state.accounts.find((a) => a.id === id)?.name || "";
-    const catName = (id) => state.categories.find((c) => c.id === id)?.name || "";
+    // Look the names up in maps built once, rather than searching the account/category lists for every row.
+    const accountNames = new Map(state.accounts.map((a) => [a.id, a.name]));
+    const categoryNames = new Map(state.categories.map((c) => [c.id, c.name]));
+    const accName = (id) => accountNames.get(id) || "";
+    const catName = (id) => categoryNames.get(id) || "";
     // Notes goes last so the position of every existing column stays the same for anyone reading older exports.
     const header = ["Date", "Type", "Description", "Account", "Transfer To", "Category", "Amount", "Notes"];
     const rows = [...state.transactions]
-      .sort((a, b) => a.date.localeCompare(b.date))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) // ISO dates sort correctly as plain text
       .map((t) => [
         t.date,
         t.type,
@@ -1068,13 +1070,7 @@ export default function App() {
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const csv = [header, ...rows].map((r) => r.map(escape).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `amble-transactions-${todayStr()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(`amble-transactions-${todayStr()}.csv`, csv, undefined, "text/csv;charset=utf-8;");
   };
 
   const requestDeleteAllTransactions = () => {
@@ -1215,7 +1211,6 @@ export default function App() {
 
   return (
     <div className={`app-root${darkMode ? " dark" : ""}`}>
-      <style>{CSS}</style>
       <div className={`app-shell${popoutView ? " app-shell-popout" : ""}`}>
         {!popoutView && (
           <aside className="sidebar">
@@ -1331,6 +1326,9 @@ export default function App() {
               resetKey={effectiveView}
               fallback={({ error, reset }) => <ViewCrashCard error={error} onRetry={reset} onGoHome={popoutView ? undefined : () => setView("dashboard")} />}
             >
+            {/* The calculators, tax guide and More screen load on first open (see the lazy() imports at the top);
+                this keeps the sidebar and everything around them on screen while that happens. */}
+            <Suspense fallback={<div style={{ padding: 24 }}><Loader2 className="spin" size={18} /></div>}>
             {effectiveView === "dashboard" && (
               <Dashboard
                 accounts={state.accounts}
@@ -1414,7 +1412,7 @@ export default function App() {
                 budgetCount={state.plans.length}
                 categoryCount={state.categories.length}
                 onRefreshCategoryColors={refreshCategoryColors}
-                dbSizeBytes={new Blob([JSON.stringify(state)]).size}
+                dbSizeBytes={dbSizeBytes}
                 lastBackupAt={state.lastBackupAt}
                 onDeleteAllTransactions={requestDeleteAllTransactions}
                 onDeleteAllBudgets={requestDeleteAllBudgets}
@@ -1441,6 +1439,7 @@ export default function App() {
                 shortcutTabs={shortcutTabs}
               />
             )}
+            </Suspense>
             </ErrorBoundary>
           </div>
         </main>

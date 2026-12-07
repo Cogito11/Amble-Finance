@@ -41,3 +41,31 @@ export function sortTransactionsNewestFirst(list) {
     .sort((a, b) => String(b.t.date ?? "").localeCompare(String(a.t.date ?? "")) || b.i - a.i)
     .map(({ t }) => t);
 }
+
+// The `count` newest transactions, in the same order sortTransactionsNewestFirst(list).slice(0, count) gives,
+// but found in one pass without sorting the whole list (the Dashboard only shows 6 of them, on every render).
+export function newestTransactions(list, count) {
+  const top = []; // best first
+  for (let i = 0; i < list.length; i++) {
+    const date = String(list[i].date ?? "");
+    let pos = top.length;
+    // newer date wins; on the same date the later position in the list (added more recently) wins
+    while (pos > 0 && (date > top[pos - 1].date || (date === top[pos - 1].date && i > top[pos - 1].i))) pos--;
+    if (pos < count) {
+      top.splice(pos, 0, { t: list[i], date, i });
+      if (top.length > count) top.pop();
+    }
+  }
+  return top.map((x) => x.t);
+}
+
+// Moves `draggedId` to where `targetId` is in a list of ids (the sidebar and Status-page section order).
+// Returns the list unchanged if either id isn't in it.
+export function moveId(ids, draggedId, targetId) {
+  const from = ids.indexOf(draggedId);
+  const to = ids.indexOf(targetId);
+  if (from < 0 || to < 0) return ids;
+  const next = [...ids];
+  next.splice(to, 0, next.splice(from, 1)[0]);
+  return next;
+}

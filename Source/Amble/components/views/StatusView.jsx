@@ -1,15 +1,15 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Plus, Pencil, Trash2, ClipboardList, ChevronRight, Sliders, Receipt
 } from "lucide-react";
 import { EmptyState } from "../common/EmptyState";
 import { Gauge } from "../common/Gauge";
+import { BudgetProgress } from "../common/BudgetProgress";
 import { STATUS_SECTIONS, defaultStatusPrefs } from "../../constants";
-import { categorySpend, categorySpendTransactions, budgetAllocated, budgetCategoryTotal } from "../../state/categories";
+import { categorySpend, categorySpendTransactions, budgetAllocated, budgetProgress, rolling30Expenses } from "../../state/categories";
 import { budgetIncomeTotal } from "../../state/budgets";
-import { isWithinRolling30Days } from "../../utils/dates";
+import { todayStr } from "../../utils/dates";
 import { roundMoney, sumMoneyBy } from "../../utils/money";
-import { sumAmounts } from "../../state/totals";
 import { fmt, fmtDate } from "../../utils/format";
 
 // Combines spending-breakdown rows that share the same category name into a
@@ -53,8 +53,9 @@ function transactionsForBreakdownRow({ row, categories, mode, transactions, budg
   } else if (mode === "budget") {
     const seen = new Set();
     txs = [];
+    const byId = new Map(categories.map((cc) => [cc.id, cc]));
     row.sourceIds.forEach((id) => {
-      const cat = categories.find((cc) => cc.id === id);
+      const cat = byId.get(id);
       if (!cat) return;
       categorySpendTransactions(cat, transactions, budgets, categories).forEach((t) => {
         if (!seen.has(t.id)) { seen.add(t.id); txs.push(t); }
@@ -64,9 +65,10 @@ function transactionsForBreakdownRow({ row, categories, mode, transactions, budg
     // Month mode: every rolling-30-day expense whose top-level category (an
     // itemized sub-expense resolves up to its parent) is one of this row's ids.
     const idSet = new Set(row.sourceIds);
+    const byId = new Map(categories.map((cc) => [cc.id, cc]));
     txs = rolling30Tx.filter((t) => {
       if (!t.categoryId) return false;
-      const cat = categories.find((cc) => cc.id === t.categoryId);
+      const cat = byId.get(t.categoryId);
       const topId = cat ? (cat.parentCategoryId || cat.id) : null;
       return topId && idSet.has(topId);
     });
@@ -79,6 +81,24 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
   const order = sectionOrder || STATUS_SECTIONS.map((s) => s.id);
   const visible = sectionVisible || defaultStatusPrefs().visible;
   const anySectionOn = order.some((id) => visible[id]);
+
+  const activeBudget = (budgets || []).find((b) => b.active);
+
+  // All hooks live up here, above the "everything is hidden" early return below. (They used to come after it,
+  // which broke React's rule that hooks run in the same order every render - the visible symptom was the
+  // spending-breakdown tab resetting whenever every section had been hidden and then shown again.)
+  // Spending breakdown card: defaults to the active budget if one's set, else
+  // falls back to the rolling 30-day view, but can be toggled either way.
+  const [breakdownPeriod, setBreakdownPeriod] = useState(activeBudget ? "budget" : "month");
+  // Spending breakdown rows can be expanded to reveal the individual transactions behind that total.
+  const [expandedBreakdownKey, setExpandedBreakdownKey] = useState(null);
+  const [expandedAllocKey, setExpandedAllocKey] = useState(null);
+  // The last 30 days of expenses grouped by category, shared with the Dashboard (see state/categories.js).
+  const today = todayStr();
+  // `today` is a deliberate dependency: the 30-day window slides with the calendar day, so the result must be rebuilt when the day changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const rolling30 = useMemo(() => rolling30Expenses(categories, transactions), [categories, transactions, today]);
+
   if (!anySectionOn) {
     return (
       <EmptyState
@@ -91,15 +111,10 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
     );
   }
 
-  const activeBudget = (budgets || []).find((b) => b.active);
   const activeBudgetIncome = activeBudget ? budgetIncomeTotal(activeBudget, transactions, budgets, categories) : 0;
   // Same figures, thresholds, and colors as the Dashboard's "Active budget"
   // widget, so the two agree with each other wherever a person sees them.
-  const activeBudgetBudgeted = activeBudget ? budgetAllocated(activeBudget) : 0;
-  const activeBudgetSpent = activeBudget ? budgetTotalSpent(activeBudget, transactions, budgets, categories) : 0;
-  const activeBudgetRemaining = activeBudgetBudgeted - activeBudgetSpent;
-  const activeBudgetPct = activeBudgetBudgeted > 0 ? activeBudgetSpent / activeBudgetBudgeted : 0;
-  const activeBudgetBarColor = activeBudgetPct > 1 ? "var(--rust)" : activeBudgetPct > 0.85 ? "var(--amber)" : "var(--teal)";
+  const activeBudgetProgress = activeBudget ? budgetProgress(activeBudget, transactions, budgets, categories) : null;
 
   // Only top-level categories; itemized sub-expenses roll their spend up into the parent.
   const expenseCats = categories.filter((c) => c.type === "expense" && !c.parentCategoryId);
@@ -119,13 +134,9 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
 
   // "Uncategorized" isn't tied to any budget, so - like any category with no time
   // frame - it's scoped to a rolling 30 days rather than the calendar month.
-  const rolling30Tx = transactions.filter((t) => t.type === "expense" && isWithinRolling30Days(t.date));
-  const uncategorizedSpent = sumAmounts(rolling30Tx.filter((t) => !t.categoryId));
-  const totalRollingSpent = sumAmounts(rolling30Tx);
-
-  // Spending breakdown card: defaults to the active budget if one's set, else
-  // falls back to the rolling 30-day view, but can be toggled either way.
-  const [breakdownPeriod, setBreakdownPeriod] = useState(activeBudget ? "budget" : "month");
+  const rolling30Tx = rolling30.transactions;
+  const uncategorizedSpent = rolling30.uncategorized;
+  const totalRollingSpent = rolling30.total;
   const showingBudgetBreakdown = breakdownPeriod === "budget";
 
   // Budget view: a budget's total is, by definition, just the sum of its own
@@ -138,26 +149,13 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
   // (an itemized sub-expense rolls its spend up into its parent, same as the
   // gauges above), plus a real Uncategorized row for spend with no category at
   // all - so this total also always matches the sum of its rows.
-  const monthByTopCategory = {};
-  rolling30Tx.forEach((t) => {
-    if (!t.categoryId) return;
-    const cat = categories.find((c) => c.id === t.categoryId);
-    const top = cat ? (cat.parentCategoryId ? categories.find((c) => c.id === cat.parentCategoryId) : cat) : null;
-    if (!top) return;
-    monthByTopCategory[top.id] = roundMoney((monthByTopCategory[top.id] || 0) + t.amount);
-  });
-  const monthBreakdownRows = Object.entries(monthByTopCategory).map(([id, spent]) => {
-    const cat = categories.find((c) => c.id === id);
-    return { key: id, name: cat?.name || "Unknown", color: cat?.color || "var(--text-faint)", spent, sourceIds: [id] };
-  });
+  const monthBreakdownRows = rolling30.byCategory.map((r) => ({ key: r.id, name: r.name, color: r.color || "var(--text-faint)", spent: r.spent, sourceIds: [r.id] }));
   if (uncategorizedSpent > 0) {
     monthBreakdownRows.push({ key: "uncategorized", name: "Uncategorized", color: "var(--text-faint)", spent: uncategorizedSpent });
   }
 
-  // Spending breakdown rows can be expanded to reveal the individual transactions
-  // behind that total; only rows with at least one transaction end up clickable
-  // (in practice every visible row has one, since it's what produced the total).
-  const [expandedBreakdownKey, setExpandedBreakdownKey] = useState(null);
+  // Only rows with at least one transaction end up clickable (in practice every visible row has one,
+  // since it's what produced the total).
   const selectBreakdownPeriod = (period) => { setBreakdownPeriod(period); setExpandedBreakdownKey(null); };
 
   const breakdownRows = mergeBreakdownRowsByName(showingBudgetBreakdown ? budgetBreakdownRows : monthBreakdownRows)
@@ -221,9 +219,6 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
       return { key: it.id, name: it.name, allocated: itAllocated, spent: itSpent, spentPct: itSpentPct, tone: itTone };
     });
   });
-  const [expandedAllocKey, setExpandedAllocKey] = useState(null);
-
-
 
   const renderCategoryRows = (list) => list.map((c) => (
     <tr
@@ -283,39 +278,7 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
           </div>
 
           <div className="dash-budget" style={{ marginTop: 18 }}>
-            <div className="dash-budget-bar-track">
-              <div className="dash-budget-bar-fill" style={{ width: `${Math.min(activeBudgetPct, 1) * 100}%`, background: activeBudgetBarColor }} />
-              <div className="dash-budget-bar-ticks">
-                <span className="dash-budget-bar-tick" style={{ left: "25%" }} />
-                <span className="dash-budget-bar-tick" style={{ left: "50%" }} />
-                <span className="dash-budget-bar-tick" style={{ left: "75%" }} />
-              </div>
-            </div>
-            <div className="dash-budget-bar-scale">
-              <span>0%</span>
-              <span>25%</span>
-              <span>50%</span>
-              <span>75%</span>
-              <span>100%</span>
-            </div>
-            <div className="budget-summary-bar">
-              <div>
-                <span className="muted">Budgeted</span>
-                <strong>{fmt(activeBudgetBudgeted)}</strong>
-              </div>
-              <div>
-                <span className="muted">Spent</span>
-                <strong>{fmt(activeBudgetSpent)}</strong>
-              </div>
-              <div>
-                <span className="muted">Remaining</span>
-                <strong className={activeBudgetRemaining < 0 ? "tone-rust" : "tone-teal"}>{fmt(activeBudgetRemaining)}</strong>
-              </div>
-              <div className="budget-summary-pct">
-                <span className="muted">% Spent</span>
-                <strong className={activeBudgetPct > 1 ? "tone-rust" : activeBudgetPct > 0.85 ? "tone-amber" : "tone-teal"}>{Math.round(activeBudgetPct * 100)}%</strong>
-              </div>
-            </div>
+            <BudgetProgress progress={activeBudgetProgress} />
           </div>
         </div>
       ) : (
@@ -534,7 +497,7 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
 // plain row for bulk categories, but for itemized categories (ones with mirrored
 // sub-expense categories) it becomes a click-to-expand parent row plus one sub-row
 // per item - matching the expand/collapse UX on the Budgets page.
-export function StatusBudgetCategoryRow({ category, categories, transactions, budgets }) {
+function StatusBudgetCategoryRow({ category, categories, transactions, budgets }) {
   const [expanded, setExpanded] = useState(false);
   const items = categories.filter((cc) => cc.parentCategoryId === category.id);
   const isItemized = items.length > 0;
@@ -578,127 +541,6 @@ export function StatusBudgetCategoryRow({ category, categories, transactions, bu
             <td className="amount col-center">{fmt(itSpent)}</td>
             <td className="amount col-center">{it.limit > 0 ? fmt(it.limit) : <span className="muted">Not set</span>}</td>
             <td className={`amount col-center ${itOver ? "tone-rust" : ""}`}>{it.limit > 0 ? fmt(itRemaining) : "—"}</td>
-          </tr>
-        );
-      })}
-    </>
-  );
-}
-
-/* ---------------------------------- budgets page helpers ---------------------------------- */
-// Renders a budget's categories as a table with Name / Date / Spent / Budgeted /
-// Remaining columns. Bulk categories are a single row; itemized categories get a
-// summary row (click to expand) plus one row per sub-expense, each with its own
-// optional renewal date, spent, budgeted amount, and remaining balance.
-// `categories` here is the budget's own category descriptors (bulkAmount/items/date),
-// not the app-wide category list - `allCategories` and `budgets` are the app-wide
-// lists, needed so each row can resolve real spend via categorySpend, which is
-// what applies the all-time-vs-rolling-30-days rule based on whether the budget
-// this category belongs to has a time frame set.
-//
-// Defined here (rather than in BudgetsView.jsx, which renders the Budgets page and
-// imports this) because it's also used by the "Active budget" / "Budget categories"
-// sections above on the Status page.
-export function BudgetCategoryTable({ categories: budgetCategories, transactions, budgets, allCategories }) {
-  return (
-    <table className="table budget-cat-table">
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Date</th>
-          <th className="col-center">Spent</th>
-          <th className="col-center">Budgeted</th>
-          <th className="col-center">Remaining</th>
-        </tr>
-      </thead>
-      <tbody>
-        {budgetCategories.map((c) => (
-          <BudgetCategoryRows key={c.id} category={c} transactions={transactions} budgets={budgets} allCategories={allCategories} />
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-// Resolves a mirrored category by id and defers to categorySpend for the actual
-// total, so a budget-category-table row always agrees with every other place that
-// category's spend is shown (TransactionModal preview, Status page gauges, etc.)
-export function spendForCategoryId(transactions, categoryId, budgets, categories) {
-  if (!categoryId) return 0;
-  const catObj = (categories || []).find((c) => c.id === categoryId);
-  if (!catObj) return 0;
-  return categorySpend(catObj, transactions, budgets, categories);
-}
-
-// Total actual spend logged against a budget, across all its categories (and, for
-// itemized categories, their line-item sub-categories, via categorySpend's own
-// child-category rollup). Mirrors the per-row logic in BudgetCategoryRows so the
-// dashboard's "spent" figure always matches the Budgets tab, and now goes through
-// categorySpend so a dateless budget's total is scoped to a rolling 30 days here
-// too, the same as everywhere else that budget's categories get shown.
-export function budgetTotalSpent(budget, transactions, budgets, categories) {
-  return roundMoney((budget.categories || []).reduce((total, c) => {
-    if (!c.categoryId) return total;
-    const catObj = (categories || []).find((cc) => cc.id === c.categoryId);
-    if (!catObj) return total;
-    return total + categorySpend(catObj, transactions, budgets, categories);
-  }, 0));
-}
-
-export function BudgetCategoryRows({ category, transactions, budgets, allCategories }) {
-  const [expanded, setExpanded] = useState(false);
-  const budgeted = budgetCategoryTotal(category);
-  const items = category.items || [];
-  const isItemized = category.mode === "items" && items.length > 0;
-
-  // Now that itemized expenses are their own selectable sub-categories, the parent's
-  // spend rolls up from both direct transactions and any of its item sub-categories
-  // (categorySpend's own childIds lookup handles that rollup) - and, via categorySpend,
-  // this also now respects the all-time-vs-rolling-30-days rule based on whether the
-  // owning budget has a time frame, matching every other place spend is shown.
-  const catObj = category.categoryId ? (allCategories || []).find((cc) => cc.id === category.categoryId) : null;
-  const spent = catObj ? categorySpend(catObj, transactions, budgets, allCategories) : null;
-  const remaining = spent !== null ? budgeted - spent : null;
-  const over = remaining !== null && remaining < 0;
-
-  if (!isItemized) {
-    return (
-      <tr>
-        <td>{category.name}</td>
-        <td className="muted">{category.date ? fmtDate(category.date) : "—"}</td>
-        <td className="amount col-center">{spent !== null ? fmt(spent) : "—"}</td>
-        <td className="amount col-center">{fmt(budgeted)}</td>
-        <td className={`amount col-center ${over ? "tone-rust" : ""}`}>{remaining !== null ? fmt(remaining) : "—"}</td>
-      </tr>
-    );
-  }
-
-  return (
-    <>
-      <tr className="budget-cat-parent-row" onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}>
-        <td>
-          <span className="budget-cat-expand-cell">
-            <ChevronRight size={13} className={`budget-cat-chevron${expanded ? " expanded" : ""}`} />
-            {category.name}
-          </span>
-        </td>
-        <td className="muted">—</td>
-        <td className="amount col-center">{spent !== null ? fmt(spent) : "—"}</td>
-        <td className="amount col-center">{fmt(budgeted)}</td>
-        <td className={`amount col-center ${over ? "tone-rust" : ""}`}>{remaining !== null ? fmt(remaining) : "—"}</td>
-      </tr>
-      {expanded && items.map((it) => {
-        const itBudget = Number(it.amount) || 0;
-        const itSpent = spendForCategoryId(transactions, it.categoryId, budgets, allCategories);
-        const itRemaining = itBudget - itSpent;
-        const itOver = itRemaining < 0;
-        return (
-          <tr key={it.id} className="budget-cat-item-subrow">
-            <td className="budget-cat-item-name-cell">{it.name}</td>
-            <td className="muted">{it.date ? fmtDate(it.date) : "—"}</td>
-            <td className="amount col-center">{fmt(itSpent)}</td>
-            <td className="amount col-center">{fmt(itBudget)}</td>
-            <td className={`amount col-center ${itOver ? "tone-rust" : ""}`}>{fmt(itRemaining)}</td>
           </tr>
         );
       })}

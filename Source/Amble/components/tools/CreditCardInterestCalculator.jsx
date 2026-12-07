@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  ArrowUpRight, CreditCard, Calculator, ArrowLeft, Percent
+  ArrowUpRight, CreditCard, ArrowLeft, Percent
 } from "lucide-react";
 import {
   ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid, AreaChart, Area
 } from "recharts";
+import { TOOLTIP_PROPS } from "../common/charts";
 import { StatCard } from "../common/StatCard";
 import { isOpenAccount } from "../../state/accounts";
 import { fmt, fmtMonths } from "../../utils/format";
@@ -32,7 +33,6 @@ export function CreditCardInterestCalculator({ onBack, accounts, balances }) {
         setApr(acct.interestRate);
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceMode, accountId, balances, accounts]);
 
   const result = useMemo(() => {
@@ -160,7 +160,7 @@ export function CreditCardInterestCalculator({ onBack, accounts, balances }) {
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                   <XAxis dataKey="month" tickFormatter={(m) => `Mo ${m}`} tick={{ fontSize: 11 }} stroke="var(--text-faint)" />
                   <YAxis tickFormatter={(v) => fmt(v)} tick={{ fontSize: 11 }} stroke="var(--text-faint)" width={70} />
-                  <Tooltip formatter={(v) => fmt(v)} labelFormatter={(m) => `Month ${m}`} contentStyle={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)" }} itemStyle={{ color: "var(--text)" }} labelStyle={{ color: "var(--text)" }} />
+                  <Tooltip formatter={(v) => fmt(v)} labelFormatter={(m) => `Month ${m}`} {...TOOLTIP_PROPS} />
                   <Area type="monotone" dataKey="balance" stroke="var(--rust)" fill="url(#ccBalanceFill)" strokeWidth={2} />
                 </AreaChart>
               </ResponsiveContainer>
