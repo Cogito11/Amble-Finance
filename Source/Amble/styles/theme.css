@@ -770,3 +770,91 @@ textarea.input { resize:vertical; min-height:72px; line-height:1.45; }
   .content { padding:18px; }
   .topbar { padding:16px 18px; }
 }
+
+/* ---- Plan > Year view: the bill tracker grid ---- */
+.plan-viewbar { display:flex; align-items:center; }
+.plan-viewbar .seg { width:auto; }
+.plan-viewbar .seg-btn { flex:0 0 auto; padding:5px 16px; }
+.bill-grid-card { padding:0; min-width:0; display:flex; flex-direction:column; }
+.bill-grid-head { padding:14px 16px 10px; }
+.bg-wrap { overflow-x:auto; padding-bottom:2px; }
+.bill-grid { border-collapse:separate; border-spacing:0; width:100%; min-width:max-content; font-size:13px; }
+.bill-grid th, .bill-grid td { padding:0; border-bottom:1px solid var(--border); background:var(--surface); font-weight:500; }
+.bill-grid thead th { background:var(--surface-2); color:var(--text-muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; padding:9px 4px; text-align:center; font-weight:600; }
+.bill-grid .bg-due { width:46px; min-width:46px; position:sticky; left:0; z-index:2; text-align:center; color:var(--text-muted); font-variant-numeric:tabular-nums; }
+.bill-grid .bg-name { width:190px; min-width:190px; max-width:190px; position:sticky; left:46px; z-index:2; text-align:left; box-shadow:1px 0 0 var(--border); }
+.bill-grid thead .bg-name { text-align:left; padding-left:10px; }
+.bill-grid .bg-amt { width:84px; min-width:84px; padding:0 12px 0 6px; text-align:right; font-variant-numeric:tabular-nums; color:var(--text-muted); }
+.bill-grid thead .bg-amt { text-align:right; padding-right:12px; }
+.bill-grid .bg-month { width:46px; min-width:46px; text-align:center; }
+.bill-grid thead .bg-month-now { color:var(--brass); }
+.bill-grid td.bg-month-now { background:var(--brass-soft); }
+.bg-group th { background:var(--surface-2); color:var(--text-muted); font-size:11px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; text-align:left; padding:0; }
+.bg-group-label { position:sticky; left:12px; display:inline-block; padding:6px 0; }
+.bg-row:hover td, .bg-row:hover th { background:color-mix(in srgb, var(--brass) 5%, var(--surface)); }
+.bg-row:hover td.bg-month-now { background:var(--brass-soft); }
+.bg-name-btn { all:unset; box-sizing:border-box; display:flex; flex-direction:column; justify-content:center; width:100%; min-height:42px; padding:4px 10px; cursor:pointer; }
+.bg-name-btn:hover .bg-name-text { color:var(--brass); }
+.bg-name-btn:focus-visible { outline:2px solid var(--brass); outline-offset:-2px; border-radius:6px; }
+.bg-name-text { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bg-name-sub { display:flex; align-items:center; gap:3px; font-size:11px; line-height:1.2; }
+.bg-none { color:var(--text-faint); opacity:.7; user-select:none; }
+.bg-cell { box-sizing:border-box; width:30px; height:30px; margin:6px auto; display:flex; align-items:center; justify-content:center; border-radius:8px; border:1.5px dashed var(--border); background:transparent; color:var(--text-muted); font-family:inherit; font-size:11px; font-weight:600; line-height:1; cursor:pointer; padding:0; transition:border-color .12s, background-color .12s, transform .08s; }
+.bg-cell:hover { border-color:var(--brass); transform:scale(1.06); }
+.bg-cell:focus-visible { outline:2px solid var(--brass); outline-offset:2px; }
+.bg-cell-upcoming { border-color:var(--text-faint); }
+.bg-cell-paid { background:var(--teal); border:1.5px solid var(--teal); color:#fff; }
+.bg-cell-paid:hover { background:color-mix(in srgb, var(--teal) 80%, #000); border-color:var(--teal); }
+.bg-cell-overdue { border:1.5px solid var(--rust); color:var(--rust); background:color-mix(in srgb, var(--rust) 12%, transparent); font-size:14px; }
+.bg-cell-partial { border:1.5px solid var(--teal); color:var(--teal); }
+.bg-total { color:var(--text-muted); font-size:11px; font-variant-numeric:tabular-nums; padding:8px 0 !important; background:var(--surface-2) !important; }
+.bill-grid tfoot th, .bill-grid tfoot td { background:var(--surface-2); border-bottom:none; border-top:1px solid var(--border); color:var(--text-muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; padding:8px 10px; }
+.bill-grid tfoot .bg-total.bg-month-now { color:var(--brass); }
+.bg-legend { padding:10px 16px 12px; display:flex; gap:16px; flex-wrap:wrap; align-items:center; }
+.bg-legend > span { display:inline-flex; align-items:center; gap:6px; }
+.bg-key { box-sizing:border-box; width:16px; height:16px; border-radius:4px; display:inline-flex; align-items:center; justify-content:center; border:1.5px dashed var(--text-faint); font-family:inherit; font-size:10px; font-weight:700; line-height:1; color:var(--rust); }
+.bg-key.bg-cell-paid { color:#fff; border-style:solid; }
+.bg-key.bg-cell-overdue { border-style:solid; }
+.bg-empty { padding:8px 16px 18px; }
+.bg-popover { position:fixed; z-index:60; width:210px; padding:8px; box-shadow:0 10px 30px rgba(0,0,0,.22); }
+.bg-popover-title { font-size:12px; font-weight:600; color:var(--text-muted); padding:2px 6px 6px; }
+.bg-popover-row { all:unset; box-sizing:border-box; display:flex; align-items:center; gap:10px; width:100%; padding:2px 6px; border-radius:8px; cursor:pointer; font-size:13px; }
+.bg-popover-row:hover { background:var(--brass-soft); }
+.bg-popover-row:focus-visible { outline:2px solid var(--brass); }
+.bg-popover-row .bg-cell { margin:3px 0; flex-shrink:0; }
+@media (max-width: 720px) {
+  .bill-grid .bg-name { width:140px; min-width:140px; max-width:140px; }
+}
+
+/* ---- Link a transaction picker (Plan rows and the bill window) ---- */
+.plan-occ-link { min-width:0; }
+.plan-row-link .link-panel { flex:1; }
+.bill-occ-link-btn { align-self:flex-start; }
+.link-panel { box-sizing:border-box; width:100%; min-width:0; display:flex; flex-direction:column; gap:8px; padding:10px; border:1px solid var(--border); border-radius:10px; background:var(--surface); box-shadow:0 4px 14px rgba(0,0,0,.08); cursor:default; text-align:left; }
+.link-panel-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.link-panel-title { font-size:12px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
+.link-panel-search { padding:7px 10px; font-size:13px; }
+.link-panel-list { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.link-panel-list-scroll { max-height:280px; overflow-y:auto; padding-right:2px; }
+.link-row { all:unset; box-sizing:border-box; display:grid; grid-template-columns:96px minmax(0,1fr) auto; align-items:center; gap:10px; padding:7px 8px; border-radius:8px; cursor:pointer; font-size:13px; }
+.link-row:hover { background:var(--brass-soft); }
+.link-row:focus-visible { outline:2px solid var(--brass); outline-offset:-2px; }
+.link-row-date { color:var(--text-muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.link-row-main { display:flex; flex-direction:column; min-width:0; }
+.link-row-desc { font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.link-row-sub { font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.link-row-amount { display:flex; align-items:center; gap:8px; font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap; }
+.link-row-badge { font-size:10.5px; font-weight:600; color:var(--teal); background:color-mix(in srgb, var(--teal) 14%, transparent); padding:2px 6px; border-radius:999px; }
+.link-panel-empty { padding:8px; font-size:12.5px; }
+.link-panel-foot { display:flex; flex-wrap:wrap; gap:6px; border-top:1px solid var(--border); padding-top:8px; }
+.link-panel-more { align-self:center; }
+.link-panel-note { font-size:11.5px; }
+/* In a narrow panel (the day summary beside the calendar, a phone-width window) put the date under the name and the
+   "Same amount" tag under the amount, so the name gets the room instead of a fixed date column. */
+.link-panel { container-type:inline-size; }
+@container (max-width: 380px) {
+  .link-row { grid-template-columns:minmax(0,1fr) auto; row-gap:0; }
+  .link-row-main { grid-column:1; grid-row:1; }
+  .link-row-date { grid-column:1; grid-row:2; font-size:11.5px; }
+  .link-row-amount { grid-column:2; grid-row:1 / span 2; flex-direction:column; align-items:flex-end; gap:3px; }
+}

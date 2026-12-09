@@ -1,13 +1,14 @@
 import React, { useState } from "react";
-import { Trash2, CheckCircle2, Undo2, AlertCircle, X } from "lucide-react";
+import { Trash2, CheckCircle2, Undo2, AlertCircle, X, Link2 } from "lucide-react";
 import { Modal } from "../common/Modal";
+import { TransactionLinkPanel } from "../common/TransactionLinkPanel";
 import { FormHint } from "../common/FormHint";
 import { checkBillForm } from "../../state/inputs";
 import { blurOnWheel } from "../../utils/misc";
 import { todayStr } from "../../utils/dates";
 import { fmt, fmtDate } from "../../utils/format";
 import {
-  FREQUENCY_OPTIONS, billCategorySnapshot, describeBillChanges, isSeries, linkableTransactions, nextSegmentStart, occurrenceStatus, pickOccurrence,
+  FREQUENCY_OPTIONS, billCategorySnapshot, describeBillChanges, isSeries, nextSegmentStart, occurrenceStatus, pickOccurrence,
 } from "../../state/planning";
 
 // Editing a recurring bill works like a repeating calendar event:
@@ -37,6 +38,7 @@ export function BillModal({
   // Frozen at open: the form is edited against this, while `initial` stays live
   // (so the occurrence card reflects paid marks as they are made).
   const [original] = useState(initial);
+  const [linkOpen, setLinkOpen] = useState(false); // the "Link an existing transaction" picker
   const [occDate] = useState(() => (isEdit ? pickOccurrence(initial, today, occurrenceDate) : null));
 
   const [name, setName] = useState(initial.name || "");
@@ -136,23 +138,23 @@ export function BillModal({
         )}
       </div>
       {!paid && (
-        <select
-          className="select plan-link-select"
-          value=""
-          aria-label={`Link a transaction to ${live.name}`}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (!v) return;
-            if (v === "__new__") onAssignTransaction(live, occDate);
-            else onLinkTransaction(live.id, occDate, v);
-          }}
-        >
-          <option value="" disabled>Link an existing transaction…</option>
-          {linkableTransactions(transactions, bills, live, occDate).map((t) => (
-            <option key={t.id} value={t.id}>{fmtDate(t.date)} · {t.description || "—"} · {fmt(t.amount)}</option>
-          ))}
-          <option value="__new__">+ Create a new transaction for this</option>
-        </select>
+        <>
+          <button type="button" className="btn btn-ghost btn-sm bill-occ-link-btn" aria-expanded={linkOpen} onClick={() => setLinkOpen((v) => !v)}>
+            <Link2 size={13} /> Link an existing transaction…
+          </button>
+          {linkOpen && (
+            <TransactionLinkPanel
+              bill={live}
+              dateKey={occDate}
+              transactions={transactions}
+              bills={bills}
+              accounts={accounts}
+              onLink={(transactionId) => { onLinkTransaction(live.id, occDate, transactionId); setLinkOpen(false); }}
+              onCreate={() => onAssignTransaction(live, occDate)}
+              onClose={() => setLinkOpen(false)}
+            />
+          )}
+        </>
       )}
     </div>
   );

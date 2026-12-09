@@ -480,15 +480,139 @@ export function removeBillScope(bills, { billId, dateKey, scope = "all" }) {
   return bills.map((b) => (b.id === B.id ? { ...B, seriesId: sid, endDate: addDays(D, -1), completions: before } : b));
 }
 
-// Existing transactions that could be linked to an occurrence: same account and
-// direction, nearest in date, and not already linked to some bill occurrence.
-export function linkableTransactions(transactions, bills, bill, dateKey) {
+// Existing transactions that could be linked to an occurrence of a bill, best match first.
+//
+// Returns { suggested, all }, each a list of { t, exact, gap } (the transaction, whether its amount equals the
+// bill's, and how many days it is from the occurrence's date):
+//   suggested  the transactions that look like this bill's payment: in the bill's account and going the same way
+//              (an expense for an expense bill, income for an income bill) - or a transfer out of that account for
+//              an expense bill / into it for an income bill, which is how a credit-card or loan payment is recorded.
+//   all        every transaction that isn't already linked to a bill, suggested ones first, so a payment that was
+//              recorded in a different account (or as another kind) can still be found.
+// Order: a transaction with the bill's exact amount within 45 days of the date comes first, then everything by how
+// close its date is. (It used to offer only the 6 nearest by date, ignoring the amount and everything outside the
+// bill's account and kind, so on a busy account the right payment often wasn't there.)
+const EXACT_MATCH_WINDOW_DAYS = 45;
+const dayNumber = (dateStr) => Date.UTC(Number(dateStr.slice(0, 4)), Number(dateStr.slice(5, 7)) - 1, Number(dateStr.slice(8, 10))) / 86400000;
+
+export function rankLinkCandidates(transactions, bills, bill, dateKey) {
   const linked = new Set();
   (bills || []).forEach((b) => Object.values(b.completions || {}).forEach((v) => { if (typeof v === "string") linked.add(v); }));
-  return (transactions || [])
-    .filter((t) => t.accountId === bill.accountId && t.type === bill.type && !linked.has(t.id))
-    .map((t) => ({ t, gap: Math.abs(new Date(t.date) - new Date(dateKey)) }))
-    .sort((a, b) => a.gap - b.gap)
-    .slice(0, 6)
-    .map((x) => x.t);
+  const target = dayNumber(dateKey);
+  const billAmount = Number(bill.amount) || 0;
+  const looksLikeThisBill = (t) => (bill.type === "income"
+    ? (t.type === "income" && t.accountId === bill.accountId) || (t.type === "transfer" && t.toAccountId === bill.accountId)
+    : (t.type === "expense" && t.accountId === bill.accountId) || (t.type === "transfer" && t.accountId === bill.accountId));
+
+  const suggested = [];
+  const others = [];
+  for (const t of transactions || []) {
+    if (linked.has(t.id)) continue;
+    const gap = typeof t.date === "string" && t.date.length >= 10 ? Math.abs(dayNumber(t.date) - target) : Infinity;
+    const exact = Math.abs((Number(t.amount) || 0) - billAmount) < 0.005;
+    (looksLikeThisBill(t) ? suggested : others).push({ t, exact, gap });
+  }
+  const tier = (x) => (x.exact && x.gap <= EXACT_MATCH_WINDOW_DAYS ? 0 : 1);
+  const byRelevance = (a, b) =>
+    tier(a) - tier(b) ||
+    (a.gap === b.gap ? 0 : a.gap < b.gap ? -1 : 1) ||
+    (a.t.date === b.t.date ? 0 : a.t.date < b.t.date ? 1 : -1); // same distance: the later date first
+  suggested.sort(byRelevance);
+  others.sort(byRelevance);
+  return { suggested, all: [...suggested, ...others] };
+}
+
+/* ---------------------------------- year grid (Plan > Year view) ---------------------------------- */
+
+// The paper-bill-tracker layout: one row per bill, one column per month. This builds all of it from the
+// ordinary bills - nothing extra is stored - so it can never disagree with the calendar and the bills list.
+//
+//   buildYearGrid(bills, 2026, today) -> {
+//     year,
+//     rows: [{
+//       seriesId, bill,        // `bill` is the segment in effect latest in the year; it supplies name, amount, frequency
+//       dueDay,                // day of the month it is due, or null for weekly / every-2-weeks bills
+//       group,                 // "frequent" (monthly or more often) | "periodic" (quarterly, semi-annual, yearly, one-time)
+//       focusDate,             // the occurrence to open for editing: the latest one up to today, else the first
+//       cells,                 // 12 arrays, Jan..Dec, of { bill, dateKey, status } (empty = nothing due that month)
+//       done, total,           // occurrences marked done / occurrences, across the year
+//     }],
+//     months: [{ done, total }] // per-month totals across all rows
+//   }
+//
+// A recurring bill whose terms were changed part-way (see splitBillSeries) is several stored bills that share a
+// seriesId; they are one row here, and each cell remembers which stored bill its occurrence belongs to so
+// marking it done goes to the right one. A bill with no occurrence in the year gets no row.
+const FREQUENT = new Set(["weekly", "biweekly", "monthly"]);
+
+export function buildYearGrid(bills, year, today) {
+  const start = `${year}-01-01`;
+  const end = `${year}-12-31`;
+  const bySeries = new Map();
+  for (const bill of bills || []) {
+    const id = seriesOf(bill);
+    const list = bySeries.get(id);
+    if (list) list.push(bill); else bySeries.set(id, [bill]);
+  }
+
+  const rows = [];
+  for (const [seriesId, segments] of bySeries) {
+    const cells = Array.from({ length: 12 }, () => []);
+    let latest = null; // [segment, its last occurrence date in the year]
+    let all = [];
+    for (const segment of segments) {
+      const found = generateBillOccurrences(segment, start, end);
+      for (const o of found) {
+        const entry = { bill: segment, dateKey: o.dateKey, status: occurrenceStatus(segment, o.dateKey, today) };
+        cells[Number(o.dateKey.slice(5, 7)) - 1].push(entry);
+        all.push(entry);
+      }
+      const last = found.length ? found[found.length - 1].dateKey : null;
+      if (last && (!latest || last > latest[1])) latest = [segment, last];
+    }
+    if (!latest) continue;
+    cells.forEach((cell) => cell.sort((a, b) => (a.dateKey < b.dateKey ? -1 : a.dateKey > b.dateKey ? 1 : 0)));
+    all = all.sort((a, b) => (a.dateKey < b.dateKey ? -1 : a.dateKey > b.dateKey ? 1 : 0));
+
+    const bill = latest[0];
+    const upToToday = all.filter((e) => e.dateKey <= today);
+    const focus = upToToday.length ? upToToday[upToToday.length - 1] : all[0];
+    const weekly = bill.recurring && (bill.frequency === "weekly" || bill.frequency === "biweekly");
+    rows.push({
+      seriesId,
+      bill,
+      dueDay: weekly ? null : (bill.anchorDay || Number(bill.dueDate.slice(8, 10))),
+      group: bill.recurring && FREQUENT.has(bill.frequency) ? "frequent" : "periodic",
+      focusDate: focus.dateKey,
+      cells,
+      done: all.filter((e) => e.status === "paid").length,
+      total: all.length,
+    });
+  }
+
+  // Same order as the paper sheet: by day of the month, then name (weekly bills, which have no day, last).
+  rows.sort((a, b) => {
+    const da = a.dueDay === null ? 99 : a.dueDay;
+    const db = b.dueDay === null ? 99 : b.dueDay;
+    return da - db || (a.bill.name || "").localeCompare(b.bill.name || "");
+  });
+
+  const months = Array.from({ length: 12 }, (_, m) => {
+    let done = 0;
+    let total = 0;
+    for (const row of rows) for (const e of row.cells[m]) { total += 1; if (e.status === "paid") done += 1; }
+    return { done, total };
+  });
+  return { year, rows, months };
+}
+
+// What one month's cell should show for a row: "none" (nothing due), "paid" (everything in it done),
+// "overdue" (something unpaid whose date has passed), "partial" (some done, none overdue - weekly bills),
+// or "upcoming".
+export function yearCellState(occurrences) {
+  if (!occurrences.length) return "none";
+  const done = occurrences.filter((e) => e.status === "paid").length;
+  if (done === occurrences.length) return "paid";
+  if (occurrences.some((e) => e.status === "overdue")) return "overdue";
+  return done > 0 ? "partial" : "upcoming";
 }

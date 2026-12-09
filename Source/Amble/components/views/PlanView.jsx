@@ -5,12 +5,14 @@ import {
 } from "lucide-react";
 import {
   addMonths, dayOfWeek, daysInMonth, firstOfMonth, generateBillOccurrences,
-  addDays, FREQUENCY_LABELS, goalProgress, linkableTransactions, monthLabel, occurrenceStatus, resolveBillCategoryId, sortedGoalsList,
+  addDays, FREQUENCY_LABELS, goalProgress, monthLabel, occurrenceStatus, resolveBillCategoryId, sortedGoalsList,
 } from "../../state/planning";
 import { fmt, fmtDate } from "../../utils/format";
 import { parseContribution } from "../../state/inputs";
 import { sumMoney, sumMoneyBy } from "../../utils/money";
 import { todayStr } from "../../utils/dates";
+import { BillYearGrid } from "./BillYearGrid";
+import { TransactionLinkPanel } from "../common/TransactionLinkPanel";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MAX_CAL_DOTS = 4;   // dots per day (compact cells) before collapsing into "+N"
@@ -38,6 +40,10 @@ const doneLabel = (bill) => (bill.type === "income" ? "Received" : "Paid");
 
 const markerTone = (status) => (status === "overdue" ? "tone-rust" : status === "paid" ? "tone-teal" : "tone-brass");
 
+// Which Plan view was last open (Calendar or Year), remembered while the app is running so switching to another
+// tab and back doesn't snap you out of the Year view.
+let rememberedPlanView = "calendar";
+
 export function PlanView({
   bills, goals, accounts, categories, transactions, balances, activeBudgetId,
   onAddBill, onEditBill,
@@ -50,6 +56,9 @@ export function PlanView({
   const [contribInputs, setContribInputs] = useState({}); // goalId -> string
   const [showAllGoals, setShowAllGoals] = useState(false);
   const [linkOpenKey, setLinkOpenKey] = useState(null); // "billId:dateKey" of the bottom-list row whose link picker is open
+  const [planView, setPlanViewState] = useState(rememberedPlanView); // "calendar" | "year"
+  const [year, setYear] = useState(Number(today.slice(0, 4)));
+  const setPlanView = (next) => { rememberedPlanView = next; setPlanViewState(next); };
 
   // Lookups by id, built once per data change instead of searching a list for every row drawn.
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
@@ -169,29 +178,18 @@ export function PlanView({
   // Transactions on the bill's account, near the occurrence date, not already
   // linked to this or any other bill occurrence - candidates for "link an
   // existing transaction" instead of creating a new one.
-  const linkCandidates = (bill, dateKey) => linkableTransactions(transactions, bills, bill, dateKey);
-
-  // "Link transaction…" picker shared by the day panel and the bills list.
-  const renderLinkSelect = (bill, dateKey, onDone) => (
-    <select
-      className="select plan-link-select"
-      value=""
-      aria-label={`Link a transaction to ${bill.name}`}
-      onClick={(e) => e.stopPropagation()}
-      onChange={(e) => {
-        const v = e.target.value;
-        if (!v) return;
-        if (v === "__new__") onAssignTransaction(bill, dateKey);
-        else onLinkTransaction(bill.id, dateKey, v);
-        if (onDone) onDone();
-      }}
-    >
-      <option value="" disabled>Link transaction…</option>
-      {linkCandidates(bill, dateKey).map((t) => (
-        <option key={t.id} value={t.id}>{fmtDate(t.date)} · {t.description || "—"} · {fmt(t.amount)}</option>
-      ))}
-      <option value="__new__">+ Create a new transaction for this</option>
-    </select>
+  // The "Link a transaction" picker, shared by the day panel and the bills list (see TransactionLinkPanel).
+  const renderLinkPanel = (bill, dateKey, onDone) => (
+    <TransactionLinkPanel
+      bill={bill}
+      dateKey={dateKey}
+      transactions={transactions}
+      bills={bills}
+      accounts={accounts}
+      onLink={(transactionId) => { onLinkTransaction(bill.id, dateKey, transactionId); onDone(); }}
+      onCreate={() => { onAssignTransaction(bill, dateKey); onDone(); }}
+      onClose={onDone}
+    />
   );
 
   const renderMonthBillRow = ({ bill, dateKey, status }) => {
@@ -277,7 +275,7 @@ export function PlanView({
         )}
         {linkOpen && (
           <div className="plan-row-link" onClick={(e) => e.stopPropagation()}>
-            {renderLinkSelect(bill, dateKey, () => setLinkOpenKey(null))}
+            {renderLinkPanel(bill, dateKey, () => setLinkOpenKey(null))}
           </div>
         )}
       </div>
@@ -332,44 +330,61 @@ export function PlanView({
     const key = `${bill.id}:${dateKey}`;
     const linkedTxId = bill.completions ? bill.completions[dateKey] : null;
     const linkedTx = typeof linkedTxId === "string" ? transactionById.get(linkedTxId) || null : null;
+    const occLinkKey = `occ:${key}`;
+    const occLinkOpen = linkOpenKey === occLinkKey;
 
+    // The picker is a sibling of the row (not inside it): the row is itself a button, and a search box and more
+    // buttons nested inside a button are unusable with a screen reader.
     return (
-      <div
-        key={key}
-        className={`plan-occ-row ${status === "paid" ? "plan-occ-paid" : ""}`}
-        role="button"
-        tabIndex={0}
-        onClick={() => { if (window.getSelection().toString()) return; onEditBill(bill, dateKey); }}
-        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onEditBill(bill, dateKey); } }}
-      >
-        <div className="plan-occ-main">
-          <div className="plan-occ-name">
-            {bill.name}
-            {bill.recurring && <span className="pill"><Repeat size={11} /> {FREQUENCY_LABELS[bill.frequency] || bill.frequency}</span>}
-            <span className={`pill ${status === "paid" ? "tone-teal" : status === "overdue" ? "tone-rust" : ""}`}>
-              {status === "paid" ? <CheckCircle2 size={11} /> : status === "overdue" ? <AlertCircle size={11} /> : null}
-              {status === "paid" ? doneLabel(bill) : status === "overdue" ? "Overdue" : "Upcoming"}
-            </span>
+      <React.Fragment key={key}>
+        <div
+          className={`plan-occ-row ${status === "paid" ? "plan-occ-paid" : ""}`}
+          role="button"
+          tabIndex={0}
+          onClick={() => { if (window.getSelection().toString()) return; onEditBill(bill, dateKey); }}
+          onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onEditBill(bill, dateKey); } }}
+        >
+          <div className="plan-occ-main">
+            <div className="plan-occ-name">
+              {bill.name}
+              {bill.recurring && <span className="pill"><Repeat size={11} /> {FREQUENCY_LABELS[bill.frequency] || bill.frequency}</span>}
+              <span className={`pill ${status === "paid" ? "tone-teal" : status === "overdue" ? "tone-rust" : ""}`}>
+                {status === "paid" ? <CheckCircle2 size={11} /> : status === "overdue" ? <AlertCircle size={11} /> : null}
+                {status === "paid" ? doneLabel(bill) : status === "overdue" ? "Overdue" : "Upcoming"}
+              </span>
+            </div>
+            <div className="muted plan-occ-sub">
+              {accountName(bill.accountId)} · {billCategoryName(bill)}
+              {linkedTx && <> · linked to “{linkedTx.description || bill.name}”</>}
+            </div>
           </div>
-          <div className="muted plan-occ-sub">
-            {accountName(bill.accountId)} · {billCategoryName(bill)}
-            {linkedTx && <> · linked to “{linkedTx.description || bill.name}”</>}
+          <div className={`amount ${bill.type === "income" ? "tone-teal" : "tone-rust"}`}>
+            {bill.type === "income" ? "+" : "−"}{fmt(linkedTx ? linkedTx.amount : bill.amount)}
+          </div>
+          <div className="row-actions">
+            {status === "paid" ? (
+              <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onUnmarkPaid(bill.id, dateKey); }}><Undo2 size={13} /> Undo</button>
+            ) : (
+              <>
+                <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onMarkPaid(bill.id, dateKey); }}><CheckCircle2 size={13} /> Mark {doneWord(bill)}</button>
+                <button
+                  className={`btn btn-ghost btn-sm ${occLinkOpen ? "tone-brass" : ""}`}
+                  aria-expanded={occLinkOpen}
+                  aria-label={`Link a transaction to ${bill.name}`}
+                  onClick={(e) => { e.stopPropagation(); setLinkOpenKey(occLinkOpen ? null : occLinkKey); }}
+                >
+                  <Link2 size={13} /> Link transaction
+                </button>
+              </>
+            )}
           </div>
         </div>
-        <div className={`amount ${bill.type === "income" ? "tone-teal" : "tone-rust"}`}>
-          {bill.type === "income" ? "+" : "−"}{fmt(linkedTx ? linkedTx.amount : bill.amount)}
+      {occLinkOpen && status !== "paid" && (
+        <div className="plan-occ-link">
+          {renderLinkPanel(bill, dateKey, () => setLinkOpenKey(null))}
         </div>
-        <div className="row-actions">
-          {status === "paid" ? (
-            <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onUnmarkPaid(bill.id, dateKey); }}><Undo2 size={13} /> Undo</button>
-          ) : (
-            <>
-              <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onMarkPaid(bill.id, dateKey); }}><CheckCircle2 size={13} /> Mark {doneWord(bill)}</button>
-              {renderLinkSelect(bill, dateKey)}
-            </>
-          )}
-        </div>
-      </div>
+      )}
+      </React.Fragment>
     );
   };
 
@@ -377,6 +392,12 @@ export function PlanView({
 
   return (
     <div className="plan-view">
+      <div className="plan-viewbar">
+        <div className="seg" role="group" aria-label="Plan view">
+          <button type="button" className={`seg-btn ${planView === "calendar" ? "active" : ""}`} aria-pressed={planView === "calendar"} onClick={() => setPlanView("calendar")}>Calendar</button>
+          <button type="button" className={`seg-btn ${planView === "year" ? "active" : ""}`} aria-pressed={planView === "year"} onClick={() => setPlanView("year")}>Year</button>
+        </div>
+      </div>
       <div className="plan-stats">
         <div className="plan-stat">
           <div className="plan-stat-icon tone-brass"><CalendarClock size={17} /></div>
@@ -402,163 +423,178 @@ export function PlanView({
         </div>
       </div>
 
-      <div className="plan-main">
-        <div className="card plan-calendar-card">
-          <div className="plan-cal-head">
-            <button className="icon-btn" onClick={() => setMonthCursor(addMonths(monthCursor, -1))} aria-label="Previous month"><ChevronLeft size={18} /></button>
-            <div className="plan-cal-title">{monthLabel(monthCursor)}</div>
-            <button className="icon-btn" onClick={() => setMonthCursor(addMonths(monthCursor, 1))} aria-label="Next month"><ChevronRight size={18} /></button>
-            <button className="btn btn-ghost btn-sm" onClick={() => { setMonthCursor(firstOfMonth(today)); setSelectedDay(today); }}>Today</button>
-            <div className="plan-cal-actions">
-              <button className="btn btn-ghost btn-sm" onClick={onAddGoal}><Plus size={14} /> Goal</button>
-              <button className="btn btn-primary btn-sm" onClick={onAddBill}><Plus size={14} /> Bill</button>
-            </div>
-          </div>
-
-          <div className="plan-cal-body">
-            <div className="plan-cal-weekdays" aria-hidden="true">
-              {WEEKDAY_LABELS.map((w) => <div key={w} className="plan-cal-weekday"><span className="wd-full">{w}</span><span className="wd-short">{w[0]}</span></div>)}
-            </div>
-            <div className="plan-cal-grid" style={{ "--weeks": weeks }}>
-              {cells.map((dateKey, i) => {
-                if (!dateKey) return <div key={i} className="plan-cal-cell plan-cal-cell-blank" />;
-                const entries = occurrencesByDay[dateKey];
-                const isToday = dateKey === today;
-                const isSelected = dateKey === selectedDay;
-                // One combined pool of markers (bills + goal target dates), so the
-                // "+N" overflow always trails everything actually shown.
-                const markers = entries
-                  ? [
-                      ...entries.bills.map((b) => ({ kind: "bill", key: b.id, label: b.name, tone: markerTone(occurrenceStatus(b, dateKey, today)) })),
-                      ...entries.goals.map((g) => ({ kind: "goal", key: g.id, label: g.name, tone: goalProgress(g, balances, today).achieved ? "tone-teal" : "tone-amber" })),
-                    ]
-                  : [];
-                return (
-                  <button
-                    key={dateKey}
-                    className={`plan-cal-cell ${isToday ? "plan-cal-cell-today" : ""} ${isSelected ? "plan-cal-cell-selected" : ""}`}
-                    onClick={() => setSelectedDay(dateKey)}
-                    aria-label={`${fmtDate(dateKey)}${entries?.bills.length ? `, ${entries.bills.length} bill${entries.bills.length === 1 ? "" : "s"} due` : ""}${entries?.goals.length ? `, goal target date` : ""}`}
-                    aria-pressed={isSelected}
-                  >
-                    <span className="plan-cal-daynum">{Number(dateKey.slice(8))}</span>
-                    {markers.length > 0 && (
-                      <>
-                        <span className="plan-cal-dots">
-                          {markers.slice(0, MAX_CAL_DOTS).map((m) => (
-                            m.kind === "bill"
-                              ? <span key={`b-${m.key}`} className={`plan-cal-dot ${m.tone}`} />
-                              : <Target key={`g-${m.key}`} size={10} className={m.tone} />
-                          ))}
-                          {markers.length > MAX_CAL_DOTS && <span className="plan-cal-more">+{markers.length - MAX_CAL_DOTS}</span>}
-                        </span>
-                        <span className="plan-cal-chips">
-                          {markers.slice(0, MAX_CAL_CHIPS).map((m) => (
-                            <span key={`${m.kind}-${m.key}`} className={`plan-cal-chip ${m.tone}`}>
-                              {m.kind === "goal" && <Target size={9} />}
-                              <span>{m.label}</span>
-                            </span>
-                          ))}
-                          {markers.length > MAX_CAL_CHIPS && <span className="plan-cal-more">+{markers.length - MAX_CAL_CHIPS} more</span>}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="plan-cal-legend muted">
-            <span><span className="plan-cal-dot tone-brass" /> Upcoming</span>
-            <span><span className="plan-cal-dot tone-rust" /> Overdue</span>
-            <span><span className="plan-cal-dot tone-teal" /> Done</span>
-            <span><Target size={10} className="tone-amber" /> Goal date</span>
-          </div>
-        </div>
-
-        <div className="card plan-day-panel">
-          <div className="plan-day-head">
-            <div className="plan-day-date">{fmtDate(selectedDay)}{selectedDay === today && <span className="pill">Today</span>}</div>
-            <span className="plan-day-meta muted">{selectedCount} item{selectedCount === 1 ? "" : "s"}</span>
-          </div>
-          <div className="plan-day-body">
-            <section>
-              <h4 className="plan-day-section-title">Bills</h4>
-              {selectedDayEntries.bills.length === 0 ? (
-                <p className="settings-desc plan-day-empty">No bills on this day.</p>
-              ) : (
-                <div className="plan-occ-list">{selectedDayEntries.bills.map((b) => renderOccurrenceRow(b, selectedDay))}</div>
-              )}
-            </section>
-            <section>
-              <h4 className="plan-day-section-title">Goals</h4>
-              {selectedDayEntries.goals.length === 0 ? (
-                <p className="settings-desc plan-day-empty">No goal dates on this day.</p>
-              ) : (
-                <div className="plan-occ-list">
-                  {selectedDayEntries.goals.map((g) => {
-                    const goalDone = goalProgress(g, balances, today).achieved;
-                    return (
-                    <div
-                      key={g.id}
-                      className={`plan-occ-row plan-occ-goal ${goalDone ? "plan-occ-paid" : ""}`}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => { if (window.getSelection().toString()) return; onEditGoal(g); }}
-                      onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onEditGoal(g); } }}
-                    >
-                      <div className="plan-occ-main">
-                        <div className="plan-occ-name"><Target size={13} className={goalDone ? "tone-teal" : "tone-amber"} /> {g.name} <span className="pill">Goal date</span>{goalDone && <span className="pill tone-teal"><CheckCircle2 size={11} /> Achieved</span>}</div>
-                        <div className="muted plan-occ-sub">Target: {fmt(g.targetAmount)}</div>
-                      </div>
-                    </div>
-                  )})}
+      {planView === "year" ? (
+        <BillYearGrid
+          bills={bills}
+          year={year}
+          today={today}
+          onYearChange={setYear}
+          onMarkPaid={onMarkPaid}
+          onUnmarkPaid={onUnmarkPaid}
+          onEditBill={onEditBill}
+          onAddBill={onAddBill}
+        />
+      ) : (
+        <>
+          <div className="plan-main">
+            <div className="card plan-calendar-card">
+              <div className="plan-cal-head">
+                <button className="icon-btn" onClick={() => setMonthCursor(addMonths(monthCursor, -1))} aria-label="Previous month"><ChevronLeft size={18} /></button>
+                <div className="plan-cal-title">{monthLabel(monthCursor)}</div>
+                <button className="icon-btn" onClick={() => setMonthCursor(addMonths(monthCursor, 1))} aria-label="Next month"><ChevronRight size={18} /></button>
+                <button className="btn btn-ghost btn-sm" onClick={() => { setMonthCursor(firstOfMonth(today)); setSelectedDay(today); }}>Today</button>
+                <div className="plan-cal-actions">
+                  <button className="btn btn-ghost btn-sm" onClick={onAddGoal}><Plus size={14} /> Goal</button>
+                  <button className="btn btn-primary btn-sm" onClick={onAddBill}><Plus size={14} /> Bill</button>
                 </div>
+              </div>
+
+              <div className="plan-cal-body">
+                <div className="plan-cal-weekdays" aria-hidden="true">
+                  {WEEKDAY_LABELS.map((w) => <div key={w} className="plan-cal-weekday"><span className="wd-full">{w}</span><span className="wd-short">{w[0]}</span></div>)}
+                </div>
+                <div className="plan-cal-grid" style={{ "--weeks": weeks }}>
+                  {cells.map((dateKey, i) => {
+                    if (!dateKey) return <div key={i} className="plan-cal-cell plan-cal-cell-blank" />;
+                    const entries = occurrencesByDay[dateKey];
+                    const isToday = dateKey === today;
+                    const isSelected = dateKey === selectedDay;
+                    // One combined pool of markers (bills + goal target dates), so the
+                    // "+N" overflow always trails everything actually shown.
+                    const markers = entries
+                      ? [
+                          ...entries.bills.map((b) => ({ kind: "bill", key: b.id, label: b.name, tone: markerTone(occurrenceStatus(b, dateKey, today)) })),
+                          ...entries.goals.map((g) => ({ kind: "goal", key: g.id, label: g.name, tone: goalProgress(g, balances, today).achieved ? "tone-teal" : "tone-amber" })),
+                        ]
+                      : [];
+                    return (
+                      <button
+                        key={dateKey}
+                        className={`plan-cal-cell ${isToday ? "plan-cal-cell-today" : ""} ${isSelected ? "plan-cal-cell-selected" : ""}`}
+                        onClick={() => setSelectedDay(dateKey)}
+                        aria-label={`${fmtDate(dateKey)}${entries?.bills.length ? `, ${entries.bills.length} bill${entries.bills.length === 1 ? "" : "s"} due` : ""}${entries?.goals.length ? `, goal target date` : ""}`}
+                        aria-pressed={isSelected}
+                      >
+                        <span className="plan-cal-daynum">{Number(dateKey.slice(8))}</span>
+                        {markers.length > 0 && (
+                          <>
+                            <span className="plan-cal-dots">
+                              {markers.slice(0, MAX_CAL_DOTS).map((m) => (
+                                m.kind === "bill"
+                                  ? <span key={`b-${m.key}`} className={`plan-cal-dot ${m.tone}`} />
+                                  : <Target key={`g-${m.key}`} size={10} className={m.tone} />
+                              ))}
+                              {markers.length > MAX_CAL_DOTS && <span className="plan-cal-more">+{markers.length - MAX_CAL_DOTS}</span>}
+                            </span>
+                            <span className="plan-cal-chips">
+                              {markers.slice(0, MAX_CAL_CHIPS).map((m) => (
+                                <span key={`${m.kind}-${m.key}`} className={`plan-cal-chip ${m.tone}`}>
+                                  {m.kind === "goal" && <Target size={9} />}
+                                  <span>{m.label}</span>
+                                </span>
+                              ))}
+                              {markers.length > MAX_CAL_CHIPS && <span className="plan-cal-more">+{markers.length - MAX_CAL_CHIPS} more</span>}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="plan-cal-legend muted">
+                <span><span className="plan-cal-dot tone-brass" /> Upcoming</span>
+                <span><span className="plan-cal-dot tone-rust" /> Overdue</span>
+                <span><span className="plan-cal-dot tone-teal" /> Done</span>
+                <span><Target size={10} className="tone-amber" /> Goal date</span>
+              </div>
+            </div>
+
+            <div className="card plan-day-panel">
+              <div className="plan-day-head">
+                <div className="plan-day-date">{fmtDate(selectedDay)}{selectedDay === today && <span className="pill">Today</span>}</div>
+                <span className="plan-day-meta muted">{selectedCount} item{selectedCount === 1 ? "" : "s"}</span>
+              </div>
+              <div className="plan-day-body">
+                <section>
+                  <h4 className="plan-day-section-title">Bills</h4>
+                  {selectedDayEntries.bills.length === 0 ? (
+                    <p className="settings-desc plan-day-empty">No bills on this day.</p>
+                  ) : (
+                    <div className="plan-occ-list">{selectedDayEntries.bills.map((b) => renderOccurrenceRow(b, selectedDay))}</div>
+                  )}
+                </section>
+                <section>
+                  <h4 className="plan-day-section-title">Goals</h4>
+                  {selectedDayEntries.goals.length === 0 ? (
+                    <p className="settings-desc plan-day-empty">No goal dates on this day.</p>
+                  ) : (
+                    <div className="plan-occ-list">
+                      {selectedDayEntries.goals.map((g) => {
+                        const goalDone = goalProgress(g, balances, today).achieved;
+                        return (
+                        <div
+                          key={g.id}
+                          className={`plan-occ-row plan-occ-goal ${goalDone ? "plan-occ-paid" : ""}`}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => { if (window.getSelection().toString()) return; onEditGoal(g); }}
+                          onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onEditGoal(g); } }}
+                        >
+                          <div className="plan-occ-main">
+                            <div className="plan-occ-name"><Target size={13} className={goalDone ? "tone-teal" : "tone-amber"} /> {g.name} <span className="pill">Goal date</span>{goalDone && <span className="pill tone-teal"><CheckCircle2 size={11} /> Achieved</span>}</div>
+                            <div className="muted plan-occ-sub">Target: {fmt(g.targetAmount)}</div>
+                          </div>
+                        </div>
+                      )})}
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+          </div>
+
+          <div className="plan-lists">
+            <section className="card plan-list-card">
+              <div className="plan-list-head">
+                <h3 className="plan-list-title">Bills · {monthLabel(monthStart)}</h3>
+                {listBillRows.length > 0 && <span className="muted plan-list-meta">{monthPaidCount} of {listBillRows.length} done</span>}
+              </div>
+              {listBillRows.length === 0 ? (
+                <>
+                  <p className="settings-desc plan-list-empty">No bills due in {monthLabel(monthStart)}.</p>
+                  <div className="plan-list-empty-action">
+                    <button className="btn btn-ghost btn-sm" onClick={onAddBill}><Plus size={14} /> Add Bill</button>
+                  </div>
+                </>
+              ) : (
+                <div className="plan-row-list">{listBillRows.map(renderMonthBillRow)}</div>
+              )}
+            </section>
+
+            <section className="card plan-list-card">
+              <div className="plan-list-head">
+                <h3 className="plan-list-title">{showAllGoals ? "All Goals" : "Upcoming Goals"}</h3>
+                <div className="seg card-corner-seg" role="group" aria-label="Goals shown">
+                  <button type="button" className={`seg-btn ${!showAllGoals ? "active" : ""}`} onClick={() => setShowAllGoals(false)}>Upcoming</button>
+                  <button type="button" className={`seg-btn ${showAllGoals ? "active" : ""}`} onClick={() => setShowAllGoals(true)}>All</button>
+                </div>
+              </div>
+              {goalRows.length === 0 ? (
+                <>
+                  <p className="settings-desc plan-list-empty">{(goals || []).length === 0 ? "No goals yet." : showAllGoals ? "No open goals." : "No upcoming goals."}</p>
+                  <div className="plan-list-empty-action">
+                    <button className="btn btn-ghost btn-sm" onClick={onAddGoal}><Plus size={14} /> Add Goal</button>
+                  </div>
+                </>
+              ) : (
+                <div className="plan-row-list">{goalRows.map(renderGoalRow)}</div>
               )}
             </section>
           </div>
-        </div>
-      </div>
-
-      <div className="plan-lists">
-        <section className="card plan-list-card">
-          <div className="plan-list-head">
-            <h3 className="plan-list-title">Bills · {monthLabel(monthStart)}</h3>
-            {listBillRows.length > 0 && <span className="muted plan-list-meta">{monthPaidCount} of {listBillRows.length} done</span>}
-          </div>
-          {listBillRows.length === 0 ? (
-            <>
-              <p className="settings-desc plan-list-empty">No bills due in {monthLabel(monthStart)}.</p>
-              <div className="plan-list-empty-action">
-                <button className="btn btn-ghost btn-sm" onClick={onAddBill}><Plus size={14} /> Add Bill</button>
-              </div>
-            </>
-          ) : (
-            <div className="plan-row-list">{listBillRows.map(renderMonthBillRow)}</div>
-          )}
-        </section>
-
-        <section className="card plan-list-card">
-          <div className="plan-list-head">
-            <h3 className="plan-list-title">{showAllGoals ? "All Goals" : "Upcoming Goals"}</h3>
-            <div className="seg card-corner-seg" role="group" aria-label="Goals shown">
-              <button type="button" className={`seg-btn ${!showAllGoals ? "active" : ""}`} onClick={() => setShowAllGoals(false)}>Upcoming</button>
-              <button type="button" className={`seg-btn ${showAllGoals ? "active" : ""}`} onClick={() => setShowAllGoals(true)}>All</button>
-            </div>
-          </div>
-          {goalRows.length === 0 ? (
-            <>
-              <p className="settings-desc plan-list-empty">{(goals || []).length === 0 ? "No goals yet." : showAllGoals ? "No open goals." : "No upcoming goals."}</p>
-              <div className="plan-list-empty-action">
-                <button className="btn btn-ghost btn-sm" onClick={onAddGoal}><Plus size={14} /> Add Goal</button>
-              </div>
-            </>
-          ) : (
-            <div className="plan-row-list">{goalRows.map(renderGoalRow)}</div>
-          )}
-        </section>
-      </div>
+        </>
+      )}
     </div>
   );
 }

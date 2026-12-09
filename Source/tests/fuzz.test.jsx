@@ -13,6 +13,7 @@ import { AccountsView } from "../Amble/components/views/AccountsView";
 import { BudgetsView } from "../Amble/components/views/BudgetsView";
 import { Dashboard } from "../Amble/components/views/Dashboard";
 import { PlanView } from "../Amble/components/views/PlanView";
+import { BillYearGrid } from "../Amble/components/views/BillYearGrid";
 import { StatusView } from "../Amble/components/views/StatusView";
 import { TransactionsView } from "../Amble/components/views/TransactionsView";
 import { STORAGE_KEY } from "../Amble/constants";
@@ -137,6 +138,11 @@ async function loadAndExercise(jsonText) {
   render(<Dashboard accounts={state.accounts} categories={state.categories} transactions={state.transactions} balances={balances} budgets={state.plans} onAdd={noop} onGoTx={noop} onNavigate={noop} widgets={undefined} onCustomize={noop} />);
   render(<StatusView categories={state.categories} transactions={state.transactions} onAdd={noop} onEdit={noop} onDelete={noop} budgets={state.plans} onEditBudget={noop} onGoBudgets={noop} onCustomize={noop} />);
   render(<PlanView activeBudgetId={activeBudgetId} bills={state.bills} goals={state.goals} accounts={state.accounts} categories={state.categories} transactions={state.transactions} balances={balances} onAddBill={noop} onEditBill={noop} onAddGoal={noop} onEditGoal={noop} onAddContribution={noop} onMarkPaid={noop} onUnmarkPaid={noop} onAssignTransaction={noop} onLinkTransaction={noop} />);
+  // The Year view of Plan, for this year and its neighbours (the calendar render above only covers the Calendar view).
+  const thisYear = new Date().getFullYear();
+  for (const year of [thisYear - 1, thisYear, thisYear + 1]) {
+    render(<BillYearGrid bills={state.bills} year={year} today={`${thisYear}-06-15`} onYearChange={noop} onMarkPaid={noop} onUnmarkPaid={noop} onEditBill={noop} onAddBill={noop} />);
+  }
   render(<AccountsView accounts={state.accounts} balances={balances} onAdd={noop} onEdit={noop} onReorder={noop} onViewClosed={noop} />);
   render(<BudgetsView budgets={state.plans} transactions={state.transactions} categories={state.categories} onAdd={noop} onEdit={noop} onDelete={noop} onSetActive={noop} onDuplicate={noop} onReorder={noop} />);
   render(<TransactionsView accounts={state.accounts} categories={state.categories} transactions={state.transactions} onEdit={noop} onAdd={noop} onDelete={noop} searchInputRef={{ current: null }} />);

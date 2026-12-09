@@ -13,6 +13,16 @@ import { SidebarSettingsForm } from "../common/SidebarSettingsForm";
 // Full patch notes history, most recent first. Keep in sync with Patch notes.md.
 const PATCH_NOTES = [
   {
+    version: "1.7.7",
+    items: [
+      "Added a **Year** view to the **Plan** tab as a new format for bill tracking with one row per bill and one column per month, so a whole year of bills is visible at a glance. Use the **Calendar** / **Year** switch at the top of Plan to change views.",
+      "The **Link transaction** option for bills now suggests the most likely payment first, putting a transaction with the same amount close to the due date at the top. Before, only the 6 nearest dates were offered, so the right transaction could be missing.",
+      "Added **Show all transactions** with a search box to the link transaction picker, so any transaction that isn't already linked to a bill can be found, including ones from other accounts.",
+      "Transfers, like credit card payments, can now be linked to bills.",
+      "The link picker now scrolls into view when it opens, and pressing Escape closes it without closing the bill window.",
+    ],
+  },
+  {
     version: "1.7.6",
     items: [
       "Amble's styles are now stored in a stylesheet instead of being embedded in the application code, to improve load speed and efficiency. Four unused style rules were also removed.",
