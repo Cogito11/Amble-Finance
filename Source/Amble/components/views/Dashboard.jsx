@@ -24,7 +24,7 @@ const IncomeExpenseChart = lazy(() => import("./DashboardCharts").then((m) => ({
 const ChartFallback = ({ height }) => <div style={{ height }} aria-hidden="true" />;
 
 /* ---------------------------------- dashboard ---------------------------------- */
-export function Dashboard({ accounts, categories, transactions, balances, budgets, onGoTx, onNavigate, widgets, onCustomize }) {
+export function Dashboard({ accounts, categories, transactions, balances, budgets, onGoTx, onNavigate, widgets, onCustomize, cardAccent = null }) {
   const w = widgets || defaultWidgetPrefs();
   const { netWorth, totalAssets, totalDebt } = accountTotals(accounts, balances);
 
@@ -138,7 +138,7 @@ export function Dashboard({ accounts, categories, transactions, balances, budget
     <div className="dash">
       {w.stats && (
         <div className="stat-row">
-          <StatCard label="Net worth" value={fmt(netWorth)} tone="brass" icon={Wallet} />
+          <StatCard label="Net worth" value={fmt(netWorth)} tone="brass" icon={Wallet} accent={cardAccent} />
           <StatCard label="Total assets" value={fmt(totalAssets)} tone="teal" icon={ArrowUpRight} />
           <StatCard label="Total debt" value={fmt(totalDebt)} tone={totalDebt === 0 ? "teal" : "rust"} icon={CreditCard} />
           <StatCard label="This month, net" value={fmt(monthNet)} tone={monthNet >= 0 ? "teal" : "rust"} icon={monthNet >= 0 ? ArrowUpRight : ArrowDownRight} />

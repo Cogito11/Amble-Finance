@@ -79,6 +79,20 @@ describe("checkTransactionForm", () => {
 describe("checkBillForm", () => {
   const good = { name: "Rent", amount: "1200", accountId: "a", dueDate: "2026-10-01", recurring: true, hasEndDate: false, endDate: "" };
   it("accepts a good bill", () => expect(checkBillForm(good)).toMatchObject({ valid: true, amount: 1200 }));
+  it("accepts a bill with no amount and saves it as 0", () => {
+    expect(checkBillForm({ ...good, amount: "" })).toMatchObject({ valid: true, amount: 0 });
+    expect(checkBillForm({ ...good, amount: "   " })).toMatchObject({ valid: true, amount: 0 });
+    expect(checkBillForm({ ...good, amount: undefined })).toMatchObject({ valid: true, amount: 0 });
+  });
+  it("still checks an amount that was typed", () => {
+    expect(checkBillForm({ ...good, amount: "0" }).valid).toBe(false);
+    expect(checkBillForm({ ...good, amount: "-5" }).valid).toBe(false);
+    expect(checkBillForm({ ...good, amount: "abc" }).valid).toBe(false);
+  });
+  it("still needs the other fields when the amount is blank", () => {
+    expect(checkBillForm({ ...good, amount: "", name: "" }).valid).toBe(false);
+    expect(checkBillForm({ ...good, amount: "", accountId: "" }).valid).toBe(false);
+  });
   it("requires name, amount, account and a valid due date", () => {
     expect(checkBillForm({ ...good, name: "  " }).valid).toBe(false);
     expect(checkBillForm({ ...good, amount: "1e999" }).valid).toBe(false);

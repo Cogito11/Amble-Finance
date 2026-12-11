@@ -50,10 +50,16 @@ export function checkTransactionForm({ type, date, amount, accountId, toAccountI
   return ok({ amount: amt.value });
 }
 
+// A bill's amount is optional: leave it blank for a bill whose amount isn't known yet (a utility bill that varies,
+// say) and it is saved as 0, which the Plan tab shows as "-". Anything typed still has to be a real positive amount.
 export function checkBillForm({ name, amount, accountId, dueDate, recurring, hasEndDate, endDate }) {
   if (!String(name || "").trim()) return empty("Enter a name.");
-  const amt = checkMoney(amount, POSITIVE);
-  if (amt.problem) return amt.problem;
+  let billAmount = 0;
+  if (String(amount ?? "").trim() !== "") {
+    const amt = checkMoney(amount, POSITIVE);
+    if (amt.problem) return amt.problem;
+    billAmount = amt.value;
+  }
   if (!accountId) return empty("Choose an account.");
   const dueIssue = dateProblem(dueDate, { required: true });
   if (dueIssue) return dueIssue;
@@ -61,7 +67,7 @@ export function checkBillForm({ name, amount, accountId, dueDate, recurring, has
     const endIssue = dateProblem(endDate, { required: false });
     if (endIssue) return endIssue;
   }
-  return ok({ amount: amt.value });
+  return ok({ amount: billAmount });
 }
 
 // `balanceInput` is "what you have" for assets and "what you owe" for credit/loan accounts.

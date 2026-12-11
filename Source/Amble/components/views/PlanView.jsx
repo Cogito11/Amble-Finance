@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import {
   addMonths, dayOfWeek, daysInMonth, firstOfMonth, generateBillOccurrences,
-  addDays, FREQUENCY_LABELS, goalProgress, monthLabel, occurrenceStatus, resolveBillCategoryId, sortedGoalsList,
+  addDays, FREQUENCY_LABELS, goalProgress, hasBillAmount, monthLabel, occurrenceStatus, resolveBillCategoryId, sortedGoalsList,
 } from "../../state/planning";
 import { fmt, fmtDate } from "../../utils/format";
 import { parseContribution } from "../../state/inputs";
@@ -20,6 +20,13 @@ const MAX_CAL_CHIPS = 2;  // labeled chips per day (roomy cells) before collapsi
 const GOAL_HORIZON_DAYS = 30; // "Upcoming Goals" includes dated goals due within this many days
 const OVERDUE_WINDOW_DAYS = 30; // the Overdue stat only counts unpaid bills that came due within this many days
 const CARRYOVER_DAYS = 7;     // on the current month, unpaid bills from the last N days of the previous month stay in the bills list
+
+// The amount on a bill row: signed, or a plain "-" for a bill saved without an amount. Once a transaction is
+// linked (the bill was paid), the real transaction's amount is shown instead.
+function BillAmount({ bill, linkedTx, tag: Tag }) {
+  if (!linkedTx && !hasBillAmount(bill)) return <Tag className="amount muted" title="No amount set">-</Tag>;
+  return <Tag className={`amount ${bill.type === "income" ? "tone-teal" : "tone-rust"}`}>{bill.type === "income" ? "+" : "−"}{fmt(linkedTx ? linkedTx.amount : bill.amount)}</Tag>;
+}
 
 // Every bill occurrence due in [start, end], oldest first, with its status.
 function billRowsForRange(bills, start, end, today) {
@@ -227,7 +234,7 @@ export function PlanView({
           </div>
         </div>
         <div className="plan-row-side">
-          <span className={`amount ${bill.type === "income" ? "tone-teal" : "tone-rust"}`}>{bill.type === "income" ? "+" : "−"}{fmt(linkedTx ? linkedTx.amount : bill.amount)}</span>
+          <BillAmount bill={bill} linkedTx={linkedTx} tag="span" />
           <span className={`plan-row-status ${paid ? "tone-teal" : status === "overdue" ? "tone-rust" : "muted"}`}>
             {paid ? doneLabel(bill) : status === "overdue" ? "Overdue" : "Upcoming"}
           </span>
@@ -358,9 +365,7 @@ export function PlanView({
               {linkedTx && <> · linked to “{linkedTx.description || bill.name}”</>}
             </div>
           </div>
-          <div className={`amount ${bill.type === "income" ? "tone-teal" : "tone-rust"}`}>
-            {bill.type === "income" ? "+" : "−"}{fmt(linkedTx ? linkedTx.amount : bill.amount)}
-          </div>
+          <BillAmount bill={bill} linkedTx={linkedTx} tag="div" />
           <div className="row-actions">
             {status === "paid" ? (
               <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onUnmarkPaid(bill.id, dateKey); }}><Undo2 size={13} /> Undo</button>

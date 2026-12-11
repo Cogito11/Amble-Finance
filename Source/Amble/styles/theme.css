@@ -858,3 +858,31 @@ textarea.input { resize:vertical; min-height:72px; line-height:1.45; }
   .link-row-date { grid-column:1; grid-row:2; font-size:11.5px; }
   .link-row-amount { grid-column:2; grid-row:1 / span 2; flex-direction:column; align-items:flex-end; gap:3px; }
 }
+
+/* ---------------------------------- Dynamic Elements ----------------------------------
+   Holiday accents (SeasonalAccents.jsx) and the Tax Day countdown. The artwork is only ever laid on top of
+   existing elements, absolutely positioned, so it can't move or resize anything. */
+.fx { position:absolute; display:block; line-height:0; pointer-events:none; z-index:5; }
+.fx-flow { position:relative; flex-shrink:0; }
+.fx-fireworks { display:block; position:relative; }
+/* Dark pieces (bat, pilgrim hat, pot of gold, web) get a thin light edge so they don't vanish on the dark theme. */
+.app-root.dark .fx-glow { filter: drop-shadow(0 0 1px rgba(255,255,255,.85)); }
+
+/* The logo, sidebar and cards become positioning contexts for the artwork. */
+.sidebar { position:relative; }
+.brand-mark { position:relative; overflow:visible; }
+.sidebar-footer { position:relative; }
+.stat-card.has-accent { position:relative; }
+.stat-card.has-web { overflow:hidden; }
+.view-title { position:relative; }
+
+/* Things standing on the line above the sidebar footer. Hidden when the window is short, where the tabs would run into them. */
+.fx-shelf { position:absolute; left:0; bottom:calc(100% - 1px); display:flex; align-items:flex-end; gap:8px; pointer-events:none; z-index:5; }
+@media (max-height: 575px) { .fx-shelf { display:none; } }
+
+/* Tax Day countdown: a small amber badge on the Taxes tab and a pill beside the Taxes title. */
+.nav-tax-badge { margin-left:auto; flex-shrink:0; font-family:'JetBrains Mono Variable',monospace; font-size:11px; font-weight:600; line-height:1; padding:3px 7px; border-radius:999px; color:var(--amber); border:1px solid var(--amber); background:color-mix(in srgb, var(--amber) 16%, transparent); }
+.nav-tax-badge ~ .nav-popout-dot, .nav-tax-badge ~ .nav-shortcut-hint { margin-left:8px; }
+.topbar-title { display:flex; align-items:center; gap:14px; min-width:0; }
+.tax-countdown-pill { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:500; padding:5px 11px; border-radius:999px; color:var(--amber); border:1px solid var(--amber); background:color-mix(in srgb, var(--amber) 14%, transparent); white-space:nowrap; }
+@media (max-width: 520px) { .app-shell-popout .topbar-title { justify-content:center; flex-wrap:wrap; } }

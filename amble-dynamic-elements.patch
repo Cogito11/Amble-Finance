@@ -1,0 +1,1451 @@
+diff --git a/Source/Amble/App.jsx b/Source/Amble/App.jsx
+index b57cd3a..1ae234f 100644
+--- a/Source/Amble/App.jsx
++++ b/Source/Amble/App.jsx
+@@ -1,6 +1,6 @@
+ import React, { Suspense, lazy, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+ import {
+-  Plus, Loader2, MoreHorizontal, Sliders, ExternalLink, ArrowLeft
++  Plus, Loader2, MoreHorizontal, Sliders, ExternalLink, ArrowLeft, CalendarClock
+ } from "lucide-react";
+ import { ConfirmDialog } from "./components/common/ConfirmDialog";
+ import { ShortcutsModal } from "./components/common/Shortcuts";
+@@ -23,7 +23,7 @@ import { Dashboard } from "./components/views/Dashboard";
+ import { BudgetsView } from "./components/views/BudgetsView";
+ import { TransactionsView } from "./components/views/TransactionsView";
+ import { PlanView } from "./components/views/PlanView";
+-import { NAV_ITEMS, SIDEBAR_KEY, STATUS_KEY, STATUS_SECTIONS, STORAGE_KEY, THEME_KEY, VIEW_TITLES, WIDGETS_KEY, defaultStatusPrefs, defaultWidgetPrefs } from "./constants";
++import { DYNAMIC_KEY, NAV_ITEMS, SIDEBAR_KEY, STATUS_KEY, STATUS_SECTIONS, STORAGE_KEY, THEME_KEY, VIEW_TITLES, WIDGETS_KEY, defaultStatusPrefs, defaultWidgetPrefs } from "./constants";
+ import { computeBalances, nextTopAccountOrder, sortedAccountsList } from "./state/accounts";
+ import { clearRemovedCategoryRefs, recolorCategoryAndChildren, refreshCategoryColors as redistributeCategoryColors, syncBudgetCategories } from "./state/categories";
+ import { defaultState, nextTopBudgetOrder, rolloverDueBudgets, sortedBudgetsList } from "./state/budgets";
+@@ -41,6 +41,9 @@ import { sumMoney } from "./utils/money";
+ import { fmt, setActiveCurrency } from "./utils/format";
+ import { isTypingTarget, mergeSidebarOrder, moveId, uid } from "./utils/misc";
+ import { usePersistedPref } from "./hooks/usePersistedPref";
++import { useToday } from "./hooks/useToday";
++import { LogoAccent, SidebarCorner, SidebarShelf, TitleAccent } from "./components/common/SeasonalAccents";
++import { activeAccents, normalizeDynamicPrefs, taxCountdown } from "./utils/seasonal";
+ import { navShortcutKey, navShortcutTarget, visibleNavIds } from "./utils/navigation";
+ 
+ // How long the saver waits to group a burst of changes into a single write.
+@@ -272,6 +275,15 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
+       return defaults;
+     }
+   });
++  // Dynamic Elements: separate on/off switches for the holiday accents and the Tax Day countdown. Both start on.
++  const [dynamicPrefs, setDynamicPrefs] = useState(() => {
++    try {
++      const raw = localStorage.getItem(DYNAMIC_KEY);
++      return normalizeDynamicPrefs(raw ? JSON.parse(raw) : null);
++    } catch (e) {
++      return normalizeDynamicPrefs(null);
++    }
++  });
+   // Lets the global shortcut handler focus the transactions search box even
+   // when it isn't mounted yet (e.g. Cmd+F pressed from the Dashboard) - the
+   // handler flips this flag and switches views, and the effect below focuses
+@@ -291,6 +303,16 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
+   usePersistedPref(WIDGETS_KEY, dashboardWidgets);
+   usePersistedPref(SIDEBAR_KEY, sidebarPrefs);
+   usePersistedPref(STATUS_KEY, statusPrefs);
++  usePersistedPref(DYNAMIC_KEY, dynamicPrefs);
++
++  // What the date calls for. `today` only changes at midnight, so these recompute once a day (or when a switch
++  // flips), not on every render. The Tax Day countdown is about the US filing deadline, so it only shows for USD.
++  const today = useToday();
++  const accents = useMemo(() => (dynamicPrefs.holidayAccents ? activeAccents(today) : null), [dynamicPrefs.holidayAccents, today]);
++  const taxInfo = useMemo(
++    () => (dynamicPrefs.taxCountdown && (state?.currency || "USD") === "USD" ? taxCountdown(today) : null),
++    [dynamicPrefs.taxCountdown, state?.currency, today],
++  );
+ 
+   const toggleWidget = (id) => {
+     setDashboardWidgets((w) => ({ ...w, [id]: !w[id] }));
+@@ -895,7 +917,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
+     // The bill's category may belong to a previous budget cycle; file the transaction under
+     // the same-named category of the budget that's active today, else leave it uncategorized.
+     const activeBudgetId = state.plans.find((b) => b.active)?.id;
+-    setTxModal({ type: bill.type, date: dateKey, description: bill.name, amount: bill.amount, accountId: bill.accountId, categoryId: resolveBillCategoryId(bill, state.categories, activeBudgetId) });
++    setTxModal({ type: bill.type, date: dateKey, description: bill.name, amount: bill.amount > 0 ? bill.amount : "", accountId: bill.accountId, categoryId: resolveBillCategoryId(bill, state.categories, activeBudgetId) });
+   };
+ 
+   /* ---------------------------------- plan: goals ---------------------------------- */
+@@ -1214,8 +1236,9 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
+       <div className={`app-shell${popoutView ? " app-shell-popout" : ""}`}>
+         {!popoutView && (
+           <aside className="sidebar">
++            {accents?.corner && <SidebarCorner name={accents.corner} />}
+             <div className="brand">
+-              <div className="brand-mark">$</div>
++              <div className="brand-mark">${accents?.logo && <LogoAccent name={accents.logo} />}</div>
+               <div className="brand-text">
+                 <div className="brand-name">AMBLE</div>
+                 <div className="brand-sub">personal finance</div>
+@@ -1253,6 +1276,9 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
+                     }}
+                   >
+                     <item.icon size={18} /> <span>{item.label}</span>
++                    {item.id === "taxes" && taxInfo && (
++                      <span className="nav-tax-badge" title={taxInfo.label} aria-label={taxInfo.label}>{taxInfo.badge}</span>
++                    )}
+                     {openPopoutViews.includes(item.id) && (
+                       <span className="nav-popout-dot" title="Popped out in its own window" aria-label="Popped out in its own window" />
+                     )}
+@@ -1262,6 +1288,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
+               })}
+             </nav>
+             <div className="sidebar-footer">
++              {accents && <SidebarShelf items={accents.shelf} />}
+               <div>
+                 <div className="nw-label">{footerMetric.label}</div>
+                 <div className="nw-value">{fmt(footerMetric.value)}</div>
+@@ -1273,7 +1300,12 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
+ 
+         <main className="main">
+           <header className="topbar">
+-            <h1 className="view-title">{VIEW_TITLES[effectiveView]}</h1>
++            <div className="topbar-title">
++              <h1 className="view-title">{VIEW_TITLES[effectiveView]}{accents?.title && <TitleAccent name={accents.title} />}</h1>
++              {effectiveView === "taxes" && taxInfo && (
++                <span className="tax-countdown-pill"><CalendarClock size={14} aria-hidden="true" /> {taxInfo.label}</span>
++              )}
++            </div>
+             <div className="topbar-actions">
+               {effectiveView === "dashboard" && (
+                 <button className="btn btn-ghost" onClick={() => setWidgetModalOpen(true)}><Sliders size={16} /> Customize</button>
+@@ -1331,6 +1363,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
+             <Suspense fallback={<div style={{ padding: 24 }}><Loader2 className="spin" size={18} /></div>}>
+             {effectiveView === "dashboard" && (
+               <Dashboard
++                cardAccent={accents?.card ?? null}
+                 accounts={state.accounts}
+                 categories={state.categories}
+                 transactions={state.transactions}
+@@ -1437,6 +1470,8 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
+                 onReorderSidebarSection={reorderSidebarSection}
+                 onChangeSidebarFooterMetric={(footerMetric) => setSidebarPrefs((prefs) => ({ ...prefs, footerMetric }))}
+                 shortcutTabs={shortcutTabs}
++                dynamicPrefs={dynamicPrefs}
++                onChangeDynamicPref={(key, value) => setDynamicPrefs((prefs) => ({ ...prefs, [key]: value }))}
+               />
+             )}
+             </Suspense>
+diff --git a/Source/Amble/components/common/SeasonalAccents.jsx b/Source/Amble/components/common/SeasonalAccents.jsx
+new file mode 100644
+index 0000000..6b09248
+--- /dev/null
++++ b/Source/Amble/components/common/SeasonalAccents.jsx
+@@ -0,0 +1,127 @@
++import React from "react";
++import { ART, newYearArt, presentsArt } from "./seasonalArt";
++
++// Draws the holiday accents chosen by utils/seasonal.js. All of it is decoration: every piece is absolutely
++// positioned over an existing element (so nothing in the layout moves), ignores the mouse, and is hidden from
++// screen readers. Sizes are in px, measured against the real logo, sidebar and Net worth card.
++
++// Pieces that are dark and need a thin light edge to stay visible on the dark theme (see .fx-glow in theme.css).
++const GLOW = new Set(["bat", "pilgrimHat", "potOfGold", "cobweb"]);
++
++function Fx({ art, w, className = "", style, flow = false }) {
++  const piece = typeof art === "string" ? ART[art] : art;
++  if (!piece) return null;
++  const name = typeof art === "string" ? art : "";
++  const classes = ["fx", flow ? "fx-flow" : "", GLOW.has(name) ? "fx-glow" : "", className].filter(Boolean).join(" ");
++  return (
++    <span
++      className={classes}
++      aria-hidden="true"
++      style={{ width: w, height: (w * piece.h) / piece.w, ...style }}
++      dangerouslySetInnerHTML={{ __html: piece.svg() }}
++    />
++  );
++}
++
++const rotate = (deg) => (deg ? { transform: `rotate(${deg}deg)` } : null);
++
++/* ------------------------------ on the logo ------------------------------ */
++// w = width, left/top = offset from the logo's top-left corner (the logo is 34 x 34), rot = degrees.
++const LOGO = {
++  santaHat: { w: 38, left: -2, top: -25.1 },
++  pilgrimHat: { w: 34, left: 0, top: -24.4 },
++  leprechaunHat: { w: 33, left: 0.5, top: -25.5 },
++  bunnyEars: { w: 34, left: 0, top: -22 },
++  bat: { w: 34, left: 12, top: -17, rot: 8 },
++  partyHat: { w: 24, left: 14, top: -23, rot: 16 },
++  heart: { w: 16, left: 25, top: -8, rot: 14 },
++  firework: { w: 26, left: 20, top: -14 },
++  mapleLeaf: { w: 17, left: 22, top: -8, rot: 20 },
++};
++
++export function LogoAccent({ name }) {
++  const spot = LOGO[name];
++  if (!spot) return null;
++  return <Fx art={name} w={spot.w} style={{ left: spot.left, top: spot.top, ...rotate(spot.rot) }} />;
++}
++
++/* ------------------------- sidebar, top-right corner ------------------------- */
++// left/right/top are measured from the sidebar's edges (it is 232px wide).
++const SNOW = [[176, 8, 10, 0.9], [198, 14, 8, 0.7], [214, 5, 11, 0.95], [186, 30, 8, 0.6], [206, 36, 12, 0.85], [223, 24, 8, 0.65], [180, 54, 8, 0.55], [200, 60, 10, 0.75], [220, 52, 9, 0.8]];
++
++export function SidebarCorner({ name }) {
++  switch (name) {
++    case "snow":
++      return SNOW.map(([left, top, size, opacity]) => <Fx key={`${left}-${top}`} art="snowflake" w={size} style={{ left, top, opacity }} />);
++    case "cobweb":
++      return <Fx art="cobweb" w={62} style={{ right: 0, top: 0 }} />;
++    case "bunting":
++      return <Fx art="bunting" w={84} style={{ right: 0, top: 0 }} />;
++    case "lanterns":
++      return (
++        <>
++          <Fx art="lantern" w={24} style={{ left: 166, top: 0 }} />
++          <Fx art="lantern" w={17} style={{ left: 200, top: 0 }} />
++        </>
++      );
++    case "smallHearts":
++      return <Fx art="smallHearts" w={38} style={{ left: 160, top: 14 }} />;
++    case "confetti":
++      return <Fx art="confetti" w={70} style={{ left: 150, top: 2 }} />;
++    default:
++      return null;
++  }
++}
++
++/* ---------------------------- sidebar shelf ---------------------------- */
++// Items stand on the line above the sidebar footer, left to right. `shelf` is the list from activeAccents().
++const SHELF = {
++  presents: (item) => { const art = presentsArt(item.count); return <Fx flow art={art} w={(92 * art.w) / 96} />; },
++  cornucopia: () => <Fx flow art="cornucopia" w={92} />,
++  pumpkin: () => <Fx flow art="pumpkin" w={44} style={{ marginLeft: 4 }} />,
++  potOfGold: () => <Fx flow art="potOfGold" w={56} style={{ marginLeft: 2 }} />,
++  eggs: () => <Fx flow art="eggs" w={58} style={{ marginLeft: 2 }} />,
++  envelopes: () => <Fx flow art="envelopes" w={62} style={{ marginLeft: 2 }} />,
++  twoHearts: () => <Fx flow art="twoHearts" w={46} style={{ marginLeft: 2 }} />,
++  leaves: () => <Fx flow art="leaves" w={38} style={{ marginLeft: 4 }} />,
++  newYear: (item) => (
++    <>
++      <Fx flow art={newYearArt(item.year)} w={70} style={{ marginLeft: 2 }} />
++      <Fx flow art="confetti" w={80} style={{ marginLeft: 6 }} />
++    </>
++  ),
++  // Three bursts of different sizes at different heights, floating above the line.
++  fireworks: () => (
++    <span className="fx-flow fx-fireworks" style={{ width: 100, height: 52 }}>
++      <Fx art="firework" w={26} style={{ left: 6, bottom: 8 }} />
++      <Fx art="firework" w={18} style={{ left: 44, bottom: 22 }} />
++      <Fx art="firework" w={22} style={{ left: 74, bottom: 6 }} />
++    </span>
++  ),
++};
++
++export function SidebarShelf({ items }) {
++  const pieces = (items || []).filter((item) => SHELF[item.art]);
++  if (!pieces.length) return null;
++  return (
++    <div className="fx-shelf" aria-hidden="true">
++      {pieces.map((item) => <React.Fragment key={item.art}>{SHELF[item.art](item)}</React.Fragment>)}
++    </div>
++  );
++}
++
++/* ------------------------- Net worth card and title ------------------------- */
++const CARD = {
++  holly: { w: 34, right: 12, top: -11 },
++  leaves: { w: 40, right: 10, top: -10 },
++  cobweb: { w: 60, right: 0, top: 0 },
++};
++
++export function CardAccent({ name }) {
++  const spot = CARD[name];
++  return spot ? <Fx art={name} w={spot.w} style={{ right: spot.right, top: spot.top }} /> : null;
++}
++
++export function TitleAccent({ name }) {
++  return name === "bat" ? <Fx art="bat" w={24} style={{ left: 86, top: -14, ...rotate(-10) }} /> : null;
++}
+diff --git a/Source/Amble/components/common/StatCard.jsx b/Source/Amble/components/common/StatCard.jsx
+index 2a90de6..abad138 100644
+--- a/Source/Amble/components/common/StatCard.jsx
++++ b/Source/Amble/components/common/StatCard.jsx
+@@ -1,12 +1,15 @@
+ import React from "react";
++import { CardAccent } from "./SeasonalAccents";
+ 
+ /* ---------------------------------- small pieces ---------------------------------- */
+-export function StatCard({ label, value, tone, icon: Icon }) {
++// `accent` is the name of a holiday decoration for the card's corner (see utils/seasonal.js), or null.
++export function StatCard({ label, value, tone, icon: Icon, accent = null }) {
+   return (
+-    <div className="stat-card">
++    <div className={`stat-card${accent ? " has-accent" : ""}${accent === "cobweb" ? " has-web" : ""}`}>
+       <div className="stat-icon" style={{ color: `var(--${tone})` }}><Icon size={18} /></div>
+       <div className="stat-label">{label}</div>
+       <div className={`stat-value tone-${tone}`}>{value}</div>
++      {accent && <CardAccent name={accent} />}
+     </div>
+   );
+ }
+diff --git a/Source/Amble/components/common/seasonalArt.js b/Source/Amble/components/common/seasonalArt.js
+new file mode 100644
+index 0000000..c5e7877
+--- /dev/null
++++ b/Source/Amble/components/common/seasonalArt.js
+@@ -0,0 +1,254 @@
++// Artwork for the holiday accents (see utils/seasonal.js for when each one shows and SeasonalAccents.jsx for where).
++// Every piece is a small self-contained inline SVG string: no network, no image files, so it works offline and
++// scales with the layout. Nothing here comes from user data. The strings are only ever built from the constants below
++// (plus a year number), which is why SeasonalAccents can safely inject them as markup.
++const ART = {};
++// `body` is markup, or a function of a unique id for the pieces that need a clipPath.
++const def = (name, w, h, body) => {
++  ART[name] = { w, h, svg: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" height="100%" style="overflow:visible;display:block" aria-hidden="true" focusable="false">${typeof body === "function" ? body(`amble-fx-${name}`) : body}</svg>` };
++};
++/* ----------------------------------------------------------- hats / logo accents */
++def('santaHat', 48, 40, `
++  <path d="M7 30 C7 17 14 7 22 5.5 C29 4.5 35 8 37 15 C38.5 20 40 26 41 30 Z" fill="#d93a35"/>
++  <path d="M10 29 C10 19 15 11 21 8 C17 13 15.5 21 16 29 Z" fill="#b82a2b" opacity=".55"/>
++  <path d="M23 5.8 C29 5.2 34 8 36 13" fill="none" stroke="#f0675f" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>
++  <rect x="2" y="27.5" width="44" height="10.5" rx="5.25" fill="#ffffff"/>
++  <rect x="2" y="27.5" width="44" height="10.5" rx="5.25" fill="none" stroke="#c5d3e0" stroke-width="1"/>
++  <path d="M8 33.2 Q11 31.6 14 33.2 M20.5 33.2 Q23.5 31.6 26.5 33.2 M33 33.2 Q36 31.6 39 33.2" fill="none" stroke="#dbe5ef" stroke-width="1.2" stroke-linecap="round"/>
++  <circle cx="38" cy="14" r="4.8" fill="#ffffff" stroke="#c5d3e0" stroke-width="1"/>
++  <circle cx="36.6" cy="12.6" r="1.6" fill="#eef4fa"/>`);
++
++def('pilgrimHat', 48, 42, `
++  <ellipse cx="24" cy="37" rx="23" ry="5" fill="#2b2b35"/>
++  <ellipse cx="24" cy="36" rx="23" ry="4.4" fill="#3a3a47"/>
++  <path d="M11 36 L14.5 9 Q24 5.5 33.5 9 L37 36 Q24 40 11 36 Z" fill="#383845"/>
++  <path d="M14.5 9 Q24 5.5 33.5 9 L33.8 11 Q24 8.3 14.2 11 Z" fill="#4a4a59"/>
++  <ellipse cx="24" cy="8.6" rx="9.6" ry="2.7" fill="#4d4d5d"/>
++  <path d="M12.2 26 Q24 29.5 35.8 26 L36.4 32.4 Q24 36 11.6 32.4 Z" fill="#6b5a46"/>
++  <path d="M12.2 26 Q24 29.5 35.8 26" fill="none" stroke="#85705a" stroke-width="1"/>
++  <rect x="19.2" y="26.4" width="9.6" height="8.6" rx="1.8" fill="none" stroke="#f2b84b" stroke-width="2.2"/>
++  <rect x="22.4" y="29.2" width="3.2" height="3" rx=".6" fill="#f2b84b"/>`);
++
++def('partyHat', 36, 44, (id) => `
++  <defs><clipPath id="${id}"><path d="M3 41 L18 5 L33 41 Z"/></clipPath></defs>
++  <path d="M3 41 L18 5 L33 41 Z" fill="#7c5ce0"/>
++  <g clip-path="url(#${id})">
++    <path d="M-2 33 L40 14 L40 20 L-2 39 Z" fill="#f2b84b"/>
++    <path d="M-2 45 L40 26 L40 32 L-2 51 Z" fill="#f2b84b"/>
++    <circle cx="13" cy="24" r="1.6" fill="#ffffff" opacity=".9"/><circle cx="23" cy="30" r="1.6" fill="#ffffff" opacity=".9"/><circle cx="18" cy="14" r="1.4" fill="#ffffff" opacity=".9"/>
++  </g>
++  <path d="M3 41 Q18 44 33 41" fill="none" stroke="#5b3fc0" stroke-width="2.4" stroke-linecap="round"/>
++  <g fill="#f2b84b"><circle cx="18" cy="5" r="3.6"/><circle cx="15" cy="2" r="1.6"/><circle cx="21" cy="2" r="1.6"/><circle cx="18" cy="0.6" r="1.4"/></g>`);
++
++def('leprechaunHat', 44, 42, `
++  <ellipse cx="22" cy="37" rx="21" ry="4.6" fill="#1a6a39"/>
++  <ellipse cx="22" cy="36" rx="21" ry="4.2" fill="#238a4b"/>
++  <path d="M10 36 L12.5 9 Q22 5.5 31.5 9 L34 36 Q22 39.6 10 36 Z" fill="#2e9d57"/>
++  <path d="M12.5 9 Q22 5.5 31.5 9 L31.7 11 Q22 8.2 12.3 11 Z" fill="#46b86f"/>
++  <ellipse cx="22" cy="8.6" rx="9.5" ry="2.6" fill="#48b970"/>
++  <path d="M11 26 Q22 29.4 33 26 L33.6 32.4 Q22 36 10.4 32.4 Z" fill="#17301f"/>
++  <rect x="17.6" y="26.2" width="8.8" height="8.8" rx="1.6" fill="none" stroke="#f2b84b" stroke-width="2.2"/>
++  <rect x="20.6" y="29" width="2.8" height="3.2" rx=".5" fill="#f2b84b"/>`);
++
++def('bunnyEars', 40, 30, `
++  <g transform="rotate(-12 12 28)"><ellipse cx="12" cy="15" rx="5.2" ry="13" fill="#ffffff" stroke="#c9d6e3" stroke-width="1"/><ellipse cx="12" cy="16" rx="2.6" ry="9" fill="#f6b6c8"/></g>
++  <g transform="rotate(14 28 28)"><ellipse cx="28" cy="15" rx="5.2" ry="13" fill="#ffffff" stroke="#c9d6e3" stroke-width="1"/><ellipse cx="28" cy="16" rx="2.6" ry="9" fill="#f6b6c8"/></g>`);
++
++def('bat', 34, 18, `
++  <path d="M17 9 C14 3 8 2 1 6 C4 7.4 5 9.5 5.6 12.6 C8 10 11 10.2 13 13.2 C14 11.5 15.4 10.6 17 10.6 C18.6 10.6 20 11.5 21 13.2 C23 10.2 26 10 28.4 12.6 C29 9.5 30 7.4 33 6 C26 2 20 3 17 9 Z" fill="#3d2f55"/>
++  <ellipse cx="17" cy="10.4" rx="3.2" ry="5" fill="#4b3a69"/>
++  <path d="M14.8 6.6 L15.3 3 L17 5.4 L18.7 3 L19.2 6.6 Z" fill="#4b3a69"/>
++  <circle cx="15.9" cy="9" r=".9" fill="#ffd34d"/><circle cx="18.1" cy="9" r=".9" fill="#ffd34d"/>`);
++
++def('heart', 20, 18, `
++  <path d="M10 17.2 C-2.6 8.6 1.4 -1 7.6 1.2 C9 1.7 9.8 2.8 10 3.8 C10.2 2.8 11 1.7 12.4 1.2 C18.6 -1 22.6 8.6 10 17.2 Z" fill="#e8466a"/>
++  <path d="M5 4.2 C3.4 4.8 2.8 6.6 3.4 8" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>`);
++
++def('firework', 30, 30, `
++  <g stroke-linecap="round" stroke-width="2.2">
++    <path d="M15 4 V10" stroke="#e04848"/><path d="M15 20 V26" stroke="#e04848"/><path d="M4 15 H10" stroke="#2b6fd6"/><path d="M20 15 H26 " stroke="#2b6fd6"/>
++    <path d="M7.2 7.2 L11.2 11.2" stroke="#f2b84b"/><path d="M18.8 18.8 L22.8 22.8" stroke="#f2b84b"/><path d="M22.8 7.2 L18.8 11.2" stroke="#e04848"/><path d="M11.2 18.8 L7.2 22.8" stroke="#2b6fd6"/>
++  </g>
++  <g><circle cx="15" cy="2" r="1.4" fill="#e04848"/><circle cx="15" cy="28" r="1.4" fill="#e04848"/><circle cx="2" cy="15" r="1.4" fill="#2b6fd6"/><circle cx="28" cy="15" r="1.4" fill="#2b6fd6"/><circle cx="5.4" cy="5.4" r="1.3" fill="#f2b84b"/><circle cx="24.6" cy="24.6" r="1.3" fill="#f2b84b"/><circle cx="24.6" cy="5.4" r="1.3" fill="#e04848"/><circle cx="5.4" cy="24.6" r="1.3" fill="#2b6fd6"/></g>
++  <circle cx="15" cy="15" r="2" fill="#f2b84b"/>`);
++
++
++const maple = (fill) => `<path d="M10 0.8 L12.2 5.6 L15.4 3.8 L14.6 9.2 L19.4 8 L16.6 12 L18.6 14 L11.4 14 L11.4 19.4 L8.6 19.4 L8.6 14 L1.4 14 L3.4 12 L0.6 8 L5.4 9.2 L4.6 3.8 L7.8 5.6 Z" fill="${fill}"/>`;
++def('mapleLeaf', 20, 20, maple('#e0662b') + `<path d="M10 4 V18 M10 12 L5 9 M10 12 L15 9" stroke="#a93f14" stroke-width=".9" fill="none" stroke-linecap="round" opacity=".6"/>`);
++
++def('lantern', 24, 44, `
++  <path d="M12 0 V9" stroke="#b8872b" stroke-width="1.4"/>
++  <rect x="6.5" y="8.5" width="11" height="3.6" rx="1.2" fill="#f2b84b"/>
++  <ellipse cx="12" cy="22" rx="10" ry="10.6" fill="#d6322e"/>
++  <ellipse cx="12" cy="22" rx="5.4" ry="10.6" fill="none" stroke="#a82222" stroke-width="1.2"/>
++  <path d="M12 11.6 V32.6" stroke="#a82222" stroke-width="1.2"/>
++  <path d="M5 15 Q12 17.4 19 15 M3.2 22 H20.8 M5 29 Q12 26.6 19 29" fill="none" stroke="#f0675f" stroke-width=".8" opacity=".5"/>
++  <rect x="7" y="31.6" width="10" height="3.4" rx="1.2" fill="#f2b84b"/>
++  <path d="M12 35 V43 M9.6 35 V41 M14.4 35 V41" stroke="#f2b84b" stroke-width="1.4" stroke-linecap="round"/>
++  <circle cx="12" cy="43.4" r="1.5" fill="#f2b84b"/>`);
++
++/* ----------------------------------------------------------- shelf items (sit on the sidebar footer's top line) */
++
++def('cornucopia', 92, 52, (id) => `
++  <defs><clipPath id="${id}"><path d="M5 9 C10 18 24 22 38 16 C46 13 52 13 58 14 L58 49 C42 50 26 44 15 31 C9 24 6 17 5 9 Z"/></clipPath></defs>
++  <path d="M5 9 C10 18 24 22 38 16 C46 13 52 13 58 14 L58 49 C42 50 26 44 15 31 C9 24 6 17 5 9 Z" fill="#c98f4a"/>
++  <g clip-path="url(#${id})" fill="none" stroke-linecap="round">
++    <path d="M14 8 C20 22 26 36 30 52" stroke="#a8702f" stroke-width="1.6"/><path d="M22 12 C28 26 34 38 38 52" stroke="#a8702f" stroke-width="1.6"/>
++    <path d="M30 12 C36 26 42 38 46 52" stroke="#a8702f" stroke-width="1.6"/><path d="M38 10 C44 24 50 36 54 52" stroke="#a8702f" stroke-width="1.6"/>
++    <path d="M-2 12 C16 26 30 28 62 22" stroke="#e0b072" stroke-width="1.4" opacity=".8"/><path d="M-2 22 C16 36 34 38 62 32" stroke="#e0b072" stroke-width="1.4" opacity=".8"/><path d="M4 34 C20 46 40 46 62 42" stroke="#e0b072" stroke-width="1.4" opacity=".8"/>
++  </g>
++  <path d="M58 14 L58 49" stroke="#8a5a22" stroke-width="2" stroke-linecap="round"/>
++  <ellipse cx="58" cy="31.5" rx="6.4" ry="17.6" fill="#7a4a22"/>
++  <ellipse cx="61" cy="22" rx="8.6" ry="7.6" fill="#8a5aa8"/><circle cx="57" cy="19" r="3.4" fill="#a174c0"/><circle cx="64" cy="18" r="3.4" fill="#a174c0"/><circle cx="62" cy="25" r="3.4" fill="#7a4a98"/><circle cx="56" cy="24" r="3" fill="#7a4a98"/>
++  <path d="M60 14 C60 11 62 9 65 9" fill="none" stroke="#4b7a2b" stroke-width="1.6"/>
++  <ellipse cx="70" cy="36" rx="12" ry="10" fill="#ef8a2d"/><path d="M63 28 C60 34 60 40 64 45 M70 26 C68 33 68 40 70 46 M77 28 C80 34 80 40 76 45" fill="none" stroke="#c96a14" stroke-width="1.2"/>
++  <path d="M69 26 C69 22 71 20.4 73.6 19.6 L75 22 C73.6 22.6 73 24 73.2 26 Z" fill="#6a8f2b"/>
++  <circle cx="78" cy="43" r="8" fill="#d63a3a"/><path d="M78 36 C78 34 79.4 32.6 81 32.2" fill="none" stroke="#5a3a1a" stroke-width="1.4" stroke-linecap="round"/>
++  <path d="M80.6 33 C83 31.6 85.6 32.6 85.8 34.6 C83.8 35.6 81.4 35 80.6 33 Z" fill="#4b8a2f"/><ellipse cx="75" cy="40" rx="2" ry="2.8" fill="#ffffff" opacity=".4"/>
++  <path d="M64 14 C70 6 80 8 83 14 C78 17 70 18 64 14 Z" fill="#d98a1f"/><path d="M66 14 C71 11 77 11 81 13" fill="none" stroke="#a8620f" stroke-width=".9"/>`);
++
++def('pumpkin', 44, 42, `
++  <ellipse cx="11.5" cy="26" rx="10.4" ry="13.6" fill="#dc6a15"/>
++  <ellipse cx="32.5" cy="26" rx="10.4" ry="13.6" fill="#dc6a15"/>
++  <ellipse cx="22" cy="25.4" rx="11.6" ry="14.6" fill="#f28a2e"/>
++  <path d="M19.4 24 C19 17 19.6 13 21 11.5 M24.6 24 C25 17 24.4 13 23 11.5" fill="none" stroke="#d4610f" stroke-width="1" opacity=".5"/>
++  <path d="M20 12 C20 7.6 21.6 5.2 24.8 3.2 L27 5.6 C25.4 7 25 9 25.4 12.4 Z" fill="#5c7a2a"/>
++  <path d="M13 19.6 L19 19.6 L16 25.4 Z M25 19.6 L31 19.6 L28 25.4 Z M11.6 30.4 L15 28.4 L18 32.4 L22 28.4 L26 32.4 L29 28.4 L32.4 30.4 L29.6 36.4 L25 34 L22 37.2 L19 34 L14.4 36.4 Z" fill="#ffe27a" stroke="#7a3b05" stroke-width="1.1" stroke-linejoin="round"/>`);
++
++def('potOfGold', 56, 42, `
++  <g fill="#f2b84b" stroke="#c78b16" stroke-width="1">
++    <ellipse cx="14" cy="14" rx="5.4" ry="2.6"/><ellipse cx="24" cy="10.4" rx="5.4" ry="2.6"/><ellipse cx="34" cy="11.4" rx="5.4" ry="2.6"/><ellipse cx="42" cy="14.6" rx="5.4" ry="2.6"/>
++    <ellipse cx="19" cy="15.4" rx="5.4" ry="2.6"/><ellipse cx="29" cy="14" rx="5.4" ry="2.6"/><ellipse cx="37" cy="16" rx="5.4" ry="2.6"/>
++  </g>
++  <path d="M7 19 C2 25 4 39 13 40 L43 40 C52 39 54 25 49 19 Z" fill="#2b2b35"/>
++  <path d="M9 22 C7 28 8 34 11 37" fill="none" stroke="#4a4a58" stroke-width="2" stroke-linecap="round"/>
++  <ellipse cx="28" cy="19" rx="21.6" ry="4.4" fill="#3a3a47"/><ellipse cx="28" cy="18.6" rx="19" ry="3" fill="#1d1d25"/>
++  <g fill="#f2b84b" stroke="#c78b16" stroke-width=".9"><ellipse cx="16" cy="17.6" rx="4.6" ry="2.1"/><ellipse cx="26" cy="16.4" rx="4.6" ry="2.1"/><ellipse cx="36" cy="17.4" rx="4.6" ry="2.1"/></g>
++  <g fill="#fff3c4"><path d="M50 8 L51.2 11 L54 12 L51.2 13 L50 16 L48.8 13 L46 12 L48.8 11 Z"/><path d="M5 5 L5.8 7 L8 7.8 L5.8 8.6 L5 11 L4.2 8.6 L2 7.8 L4.2 7 Z"/></g>`);
++
++def('eggs', 56, 36, `
++  <path d="M1 35 C6 28 8 33 12 29 C14 34 17 30 20 35 Z M18 35 C22 29 26 33 29 28 C32 33 35 30 38 35 Z M34 35 C40 30 42 34 46 29 C48 33 52 31 55 35 Z" fill="#4fae5b"/>
++  <g transform="translate(3 4)"><path d="M10 0 C4 0 0 11 0 18 C0 24 4.4 28 10 28 C15.6 28 20 24 20 18 C20 11 16 0 10 0 Z" fill="#f6b6c8"/><path d="M1 17 L4 14 L7 17 L10 14 L13 17 L16 14 L19 17" fill="none" stroke="#ffffff" stroke-width="1.8"/><circle cx="6" cy="22" r="1.4" fill="#fff"/><circle cx="14" cy="22" r="1.4" fill="#fff"/></g>
++  <g transform="translate(20 7)"><path d="M10 0 C4 0 0 10 0 16 C0 22 4.4 26 10 26 C15.6 26 20 22 20 16 C20 10 16 0 10 0 Z" fill="#9cd0f2"/><circle cx="6" cy="10" r="1.6" fill="#fff"/><circle cx="13" cy="13" r="1.6" fill="#fff"/><circle cx="8" cy="19" r="1.6" fill="#fff"/><circle cx="14" cy="20" r="1.2" fill="#fff"/></g>
++  <g transform="translate(37 5)"><path d="M9 0 C4 0 0 10 0 17 C0 23 4 27 9 27 C14 27 18 23 18 17 C18 10 14 0 9 0 Z" fill="#f7dd7a"/><path d="M0.6 14 H17.4 M0.4 20 H17.6" stroke="#f0a24a" stroke-width="2"/></g>`);
++
++def('twoHearts', 46, 40, `
++  <g transform="translate(2 8) scale(1.45)"><path d="M10 17.2 C-2.6 8.6 1.4 -1 7.6 1.2 C9 1.7 9.8 2.8 10 3.8 C10.2 2.8 11 1.7 12.4 1.2 C18.6 -1 22.6 8.6 10 17.2 Z" fill="#e8466a"/><path d="M5 4.2 C3.4 4.8 2.8 6.6 3.4 8" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/></g>
++  <g transform="translate(28 15) rotate(14) scale(.95)"><path d="M10 17.2 C-2.6 8.6 1.4 -1 7.6 1.2 C9 1.7 9.8 2.8 10 3.8 C10.2 2.8 11 1.7 12.4 1.2 C18.6 -1 22.6 8.6 10 17.2 Z" fill="#f49ab0"/></g>
++  <g transform="translate(30 4) scale(.55)"><path d="M10 17.2 C-2.6 8.6 1.4 -1 7.6 1.2 C9 1.7 9.8 2.8 10 3.8 C10.2 2.8 11 1.7 12.4 1.2 C18.6 -1 22.6 8.6 10 17.2 Z" fill="#e8466a" opacity=".8"/></g>`);
++
++def('envelopes', 66, 42, `
++  <g transform="rotate(-14 20 38)"><rect x="6" y="6" width="22" height="32" rx="2.4" fill="#c42b28"/><path d="M6 8.4 Q17 20 28 8.4" fill="#d6322e" stroke="#a82222" stroke-width=".8"/><circle cx="17" cy="19" r="4.4" fill="#f2b84b"/><text x="17" y="21.6" font-family="Fraunces Variable, serif" font-weight="700" font-size="7" text-anchor="middle" fill="#a82222">$</text></g>
++  <g transform="rotate(12 46 38)"><rect x="36" y="6" width="22" height="32" rx="2.4" fill="#c42b28"/><path d="M36 8.4 Q47 20 58 8.4" fill="#d6322e" stroke="#a82222" stroke-width=".8"/><circle cx="47" cy="19" r="4.4" fill="#f2b84b"/><text x="47" y="21.6" font-family="Fraunces Variable, serif" font-weight="700" font-size="7" text-anchor="middle" fill="#a82222">$</text></g>
++  <g><rect x="21" y="3" width="24" height="35" rx="2.6" fill="#d6322e" stroke="#a82222" stroke-width=".8"/><path d="M21 5.6 Q33 19 45 5.6" fill="#e04a44" stroke="#a82222" stroke-width=".8"/><circle cx="33" cy="19" r="5" fill="#f2b84b"/><text x="33" y="22" font-family="Fraunces Variable, serif" font-weight="700" font-size="8" text-anchor="middle" fill="#a82222">$</text></g>`);
++
++
++/* ----------------------------------------------------------- corner / scatter accents */
++def('holly', 34, 28, `
++  <path d="M3 22 C6 12 14 8 22 10 C20 17 12 24 3 22 Z" fill="#2c7a47"/><path d="M3 22 C9 18 14 14 22 10" fill="none" stroke="#1d5a33" stroke-width="1"/>
++  <path d="M12 26 C16 17 24 12 32 15 C28 22 20 27 12 26 Z" fill="#35915a"/><path d="M12 26 C18 22 24 18 32 15" fill="none" stroke="#1d5a33" stroke-width="1"/>
++  <circle cx="14" cy="19" r="3.2" fill="#d93a35"/><circle cx="19.6" cy="21" r="3.2" fill="#c42b28"/><circle cx="16.4" cy="14.4" r="3.2" fill="#e04a44"/>
++  <circle cx="13.2" cy="18" r=".9" fill="#fff" opacity=".7"/><circle cx="15.6" cy="13.4" r=".9" fill="#fff" opacity=".7"/>`);
++
++
++def('leaves', 40, 30, `
++  <g transform="translate(2 8) rotate(-24 10 10)"><g transform="scale(1)">${maple('#d9622b')}</g></g>
++  <g transform="translate(14 2) rotate(12 10 10) scale(.95)">${maple('#e9a02d')}</g>
++  <g transform="translate(22 12) rotate(40 10 10) scale(.8)">${maple('#b8452a')}</g>`);
++
++def('snowflake', 14, 14, `<g stroke="#8fc3ee" stroke-width="1.4" stroke-linecap="round" fill="none"><path d="M7 1 V13 M1.8 4 L12.2 10 M12.2 4 L1.8 10"/><path d="M5.4 2.4 L7 4 L8.6 2.4 M5.4 11.6 L7 10 L8.6 11.6"/></g>`);
++
++def('confetti', 60, 40, `
++  <g>
++    <rect x="3" y="8" width="5" height="2.4" rx=".6" fill="#e8466a" transform="rotate(30 5 9)"/><rect x="14" y="2" width="5" height="2.4" rx=".6" fill="#f2b84b" transform="rotate(-20 16 3)"/>
++    <circle cx="26" cy="12" r="1.8" fill="#3b82c4"/><rect x="36" y="4" width="5" height="2.4" rx=".6" fill="#2f9e63" transform="rotate(50 38 5)"/><circle cx="48" cy="10" r="1.8" fill="#e8466a"/>
++    <rect x="8" y="22" width="5" height="2.4" rx=".6" fill="#7c5ce0" transform="rotate(-40 10 23)"/><circle cx="22" cy="28" r="1.8" fill="#f2b84b"/><rect x="32" y="22" width="5" height="2.4" rx=".6" fill="#e8466a" transform="rotate(20 34 23)"/>
++    <rect x="46" y="26" width="5" height="2.4" rx=".6" fill="#3b82c4" transform="rotate(-30 48 27)"/><circle cx="14" cy="36" r="1.6" fill="#2f9e63"/><rect x="40" y="35" width="5" height="2.4" rx=".6" fill="#f2b84b" transform="rotate(35 42 36)"/><circle cx="55" cy="36" r="1.6" fill="#7c5ce0"/>
++  </g>`);
++
++def('smallHearts', 40, 30, `
++  <g opacity=".85"><g transform="translate(2 14) scale(.5)"><path d="M10 17.2 C-2.6 8.6 1.4 -1 7.6 1.2 C9 1.7 9.8 2.8 10 3.8 C10.2 2.8 11 1.7 12.4 1.2 C18.6 -1 22.6 8.6 10 17.2 Z" fill="#e8466a"/></g>
++  <g transform="translate(16 2) scale(.7)"><path d="M10 17.2 C-2.6 8.6 1.4 -1 7.6 1.2 C9 1.7 9.8 2.8 10 3.8 C10.2 2.8 11 1.7 12.4 1.2 C18.6 -1 22.6 8.6 10 17.2 Z" fill="#f49ab0"/></g>
++  <g transform="translate(28 16) scale(.45)"><path d="M10 17.2 C-2.6 8.6 1.4 -1 7.6 1.2 C9 1.7 9.8 2.8 10 3.8 C10.2 2.8 11 1.7 12.4 1.2 C18.6 -1 22.6 8.6 10 17.2 Z" fill="#e8466a"/></g></g>`);
++
++
++// Presents laid out in a row: red, green, blue. Boxes are kept separate so the pile can grow through December.
++const PRESENTS_BOXES = [`
++  <g>
++    <rect x="3" y="24" width="32" height="25" rx="2.4" fill="#d93a35"/><rect x="3" y="24" width="32" height="6.5" rx="2" fill="#b82a2b"/>
++    <rect x="16" y="24" width="6" height="25" fill="#ffffff"/>
++    <path d="M19 24 C13 15 6 17 9 22 C11 25 17 24 19 24 Z M19 24 C25 15 32 17 29 22 C27 25 21 24 19 24 Z" fill="#ffffff" stroke="#c5d3e0" stroke-width=".8"/>
++    <circle cx="19" cy="23.6" r="2.4" fill="#e8eef4" stroke="#c5d3e0" stroke-width=".8"/>
++  </g>`, `
++  <g>
++    <rect x="39" y="30" width="27" height="19" rx="2.2" fill="#2f9e63"/><rect x="39" y="30" width="27" height="5.5" rx="2" fill="#23804f"/>
++    <rect x="50" y="30" width="5" height="19" fill="#f2b84b"/>
++    <path d="M52.5 30 C47 22 41 24 43.6 28 C45.4 30.4 50.6 30 52.5 30 Z M52.5 30 C58 22 64 24 61.4 28 C59.6 30.4 54.4 30 52.5 30 Z" fill="#f2b84b" stroke="#c78b16" stroke-width=".7"/>
++    <circle cx="52.5" cy="29.8" r="2.2" fill="#f7cb6c" stroke="#c78b16" stroke-width=".7"/>
++  </g>`, `
++  <g>
++    <rect x="70" y="35" width="23" height="14" rx="2" fill="#3b82c4"/><rect x="70" y="35" width="23" height="4.4" rx="1.6" fill="#2f6ca5"/>
++    <rect x="79.3" y="35" width="4.4" height="14" fill="#f2b84b"/>
++    <path d="M81.5 35 C76.6 28.4 71.6 30 73.4 32.8 C74.6 34.6 79.6 35 81.5 35 Z M81.5 35 C86.4 28.4 91.4 30 89.6 32.8 C88.4 34.6 83.4 35 81.5 35 Z" fill="#f2b84b" stroke="#c78b16" stroke-width=".6"/>
++    <circle cx="81.5" cy="34.8" r="1.9" fill="#f7cb6c" stroke="#c78b16" stroke-width=".6"/>
++  </g>`];
++
++// cobweb: no hanging thread, the spider sits on the web where a spoke meets a ring
++ART.cobweb = { w: 64, h: 64, svg: () => {
++  const cx = 64, cy = 0, R = 62;
++  const pt = (r, t) => [cx + r * Math.cos(t * Math.PI / 180), cy - r * Math.sin(t * Math.PI / 180)];
++  const ts = [180, 202.5, 225, 247.5, 270];
++  let d = '';
++  ts.forEach(t => { const [x, y] = pt(R, t); d += `M${cx} ${cy} L${x.toFixed(1)} ${y.toFixed(1)} `; });
++  [16, 30, 44, 58].forEach(r => {
++    for (let i = 0; i < ts.length - 1; i++) {
++      const [x1, y1] = pt(r, ts[i]), [x2, y2] = pt(r, ts[i + 1]);
++      const [mx, my] = pt(r * 0.86, (ts[i] + ts[i + 1]) / 2);
++      d += `M${x1.toFixed(1)} ${y1.toFixed(1)} Q${mx.toFixed(1)} ${my.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)} `;
++    }
++  });
++  const [sx, sy] = pt(30, 225);
++  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="100%" height="100%" style="overflow:visible;display:block">
++    <path d="${d}" fill="none" stroke="#8a9db2" stroke-width="1" opacity=".75" stroke-linecap="round"/>
++    <g transform="translate(${sx.toFixed(1)} ${sy.toFixed(1)}) rotate(-20)"><path d="M-3 -1 L-7.4 -4.6 M-3 0 L-8.6 0 M-3 1 L-7.4 4.6 M3 -1 L7.4 -4.6 M3 0 L8.6 0 M3 1 L7.4 4.6" stroke="#2b2233" stroke-width="1.1" fill="none" stroke-linecap="round"/><ellipse cx="0" cy="1.4" rx="3.4" ry="3.9" fill="#2b2233"/><circle cx="0" cy="-3" r="2.1" fill="#3b2f4a"/><circle cx="-.8" cy="-3.3" r=".55" fill="#ffd34d"/><circle cx=".8" cy="-3.3" r=".55" fill="#ffd34d"/></g>
++  </svg>`;
++} };
++
++// star banner swagged across the sidebar's top-right corner (string runs from the top edge to the right edge)
++ART.bunting = { w: 84, h: 58, svg: () => {
++  const A = [0, 0], C = [30, 52], B = [84, 36];
++  const P = (t) => [(1 - t) * (1 - t) * A[0] + 2 * (1 - t) * t * C[0] + t * t * B[0], (1 - t) * (1 - t) * A[1] + 2 * (1 - t) * t * C[1] + t * t * B[1]];
++  const star = (r) => { let d = ''; for (let k = 0; k < 10; k++) { const rr = k % 2 ? r * 0.42 : r; const ang = -Math.PI / 2 + k * Math.PI / 5; d += (k ? 'L' : 'M') + (rr * Math.cos(ang)).toFixed(2) + ' ' + (rr * Math.sin(ang)).toFixed(2) + ' '; } return d + 'Z'; };
++  const cols = [['#e04848', '#e04848'], ['#ffffff', '#2b6fd6'], ['#2b6fd6', '#2b6fd6'], ['#e04848', '#e04848'], ['#ffffff', '#2b6fd6']];
++  const ts = [0.13, 0.31, 0.5, 0.69, 0.87];
++  let stars = '';
++  ts.forEach((t, i) => {
++    const [x, y] = P(t), [x2, y2] = P(t + 0.02), [x1, y1] = P(t - 0.02);
++    const ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
++    stars += `<g transform="translate(${x.toFixed(1)} ${(y + 3).toFixed(1)}) rotate(${(ang * 0.5).toFixed(1)})"><path d="M0 -3 V0" stroke="#9aa9ba" stroke-width="1"/><g transform="translate(0 7.4)"><path d="${star(7)}" fill="${cols[i][0]}" stroke="${cols[i][1]}" stroke-width="1.3" stroke-linejoin="round"/></g></g>`;
++  });
++  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 58" width="100%" height="100%" style="overflow:visible;display:block">
++    <path d="M${A[0]} ${A[1]} Q${C[0]} ${C[1]} ${B[0]} ${B[1]}" fill="none" stroke="#9aa9ba" stroke-width="1.2"/>${stars}
++  </svg>`;
++} };
++
++
++/* ---- pieces that vary ---- */
++
++// The presents are drawn as one row; the early days of December show fewer of them. Each box is its own group so a
++// shorter row is just the first N of them, with the drawing trimmed to fit.
++const PRESENT_ROW_WIDTH = [38, 69, 96];
++export function presentsArt(count = 3) {
++  const n = Math.min(3, Math.max(1, Math.round(count)));
++  const w = PRESENT_ROW_WIDTH[n - 1];
++  const groups = PRESENTS_BOXES.slice(0, n).join("");
++  return { w, h: 50, svg: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 50" width="100%" height="100%" style="overflow:visible;display:block" aria-hidden="true" focusable="false">${groups}</svg>` };
++}
++
++// The coming year in gold, with two sparkles. `year` is a number from the calendar, never free text.
++export function newYearArt(year) {
++  const label = String(Math.trunc(Number(year)) || "").slice(0, 4);
++  return { w: 84, h: 34, svg: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 34" width="100%" height="100%" style="overflow:visible;display:block" aria-hidden="true" focusable="false"><defs><linearGradient id="amble-fx-year" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#e0a21f"/></linearGradient></defs><text x="4" y="28" font-family="Fraunces Variable, serif" font-weight="700" font-size="30" fill="url(#amble-fx-year)" stroke="#b9800f" stroke-width=".6" letter-spacing="1">${label}</text><g fill="#ffe9a8"><path d="M78 2 L79.2 5.2 L82.4 6.4 L79.2 7.6 L78 10.8 L76.8 7.6 L73.6 6.4 L76.8 5.2 Z"/><path d="M2 4 L2.8 6.2 L5 7 L2.8 7.8 L2 10 L1.2 7.8 L-1 7 L1.2 6.2 Z"/></g></svg>` };
++}
++
++export { ART };
+diff --git a/Source/Amble/components/modals/BillModal.jsx b/Source/Amble/components/modals/BillModal.jsx
+index d9df1fd..83ce3b8 100644
+--- a/Source/Amble/components/modals/BillModal.jsx
++++ b/Source/Amble/components/modals/BillModal.jsx
+@@ -43,7 +43,7 @@ export function BillModal({
+ 
+   const [name, setName] = useState(initial.name || "");
+   const [type, setType] = useState(initial.type || "expense");
+-  const [amount, setAmount] = useState(initial.amount ?? "");
++  const [amount, setAmount] = useState(initial.amount > 0 ? initial.amount : "");
+   const openAccounts = accounts.filter((a) => !a.closed);
+   const [accountId, setAccountId] = useState(initial.accountId || openAccounts[0]?.id || accounts[0]?.id || "");
+   const [categoryId, setCategoryId] = useState(initial.categoryId || "");
+@@ -256,8 +256,8 @@ export function BillModal({
+         </div>
+         <div className="form-row">
+           <div className="form-group">
+-            <label>Amount</label>
+-            <input type="number" min="0" step="0.01" placeholder="0.00" className="input mono" value={amount} onChange={(e) => setAmount(e.target.value)} onWheel={blurOnWheel} />
++            <label>Amount <span className="muted">(optional)</span></label>
++            <input type="number" min="0" step="0.01" placeholder="Optional" className="input mono" value={amount} onChange={(e) => setAmount(e.target.value)} onWheel={blurOnWheel} />
+           </div>
+           <div className="form-group">
+             <label>{wasRecurring ? "Due date · this occurrence" : recurring ? "Starting due date" : "Due date"}</label>
+diff --git a/Source/Amble/components/views/BillYearGrid.jsx b/Source/Amble/components/views/BillYearGrid.jsx
+index edf5fff..49674b8 100644
+--- a/Source/Amble/components/views/BillYearGrid.jsx
++++ b/Source/Amble/components/views/BillYearGrid.jsx
+@@ -1,6 +1,6 @@
+ import React, { useCallback, useEffect, useMemo, useState } from "react";
+ import { Plus, ChevronLeft, ChevronRight, Check, Repeat } from "lucide-react";
+-import { buildYearGrid, FREQUENCY_LABELS, yearCellState } from "../../state/planning";
++import { buildYearGrid, FREQUENCY_LABELS, hasBillAmount, yearCellState } from "../../state/planning";
+ import { fmt, fmtDate } from "../../utils/format";
+ 
+ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+@@ -123,7 +123,7 @@ export function BillYearGrid({ bills, year, today, onYearChange, onMarkPaid, onU
+           )}
+         </button>
+       </td>
+-      <td className={`bg-amt ${row.bill.type === "income" ? "tone-teal" : ""}`}>{fmt(row.bill.amount)}</td>
++      <td className={`bg-amt ${row.bill.type === "income" ? "tone-teal" : ""}`}>{hasBillAmount(row.bill) ? fmt(row.bill.amount) : "-"}</td>
+       {MONTHS.map((_, m) => renderCell(row, m))}
+     </tr>
+   );
+diff --git a/Source/Amble/components/views/Dashboard.jsx b/Source/Amble/components/views/Dashboard.jsx
+index 97aad51..67cb8aa 100644
+--- a/Source/Amble/components/views/Dashboard.jsx
++++ b/Source/Amble/components/views/Dashboard.jsx
+@@ -24,7 +24,7 @@ const IncomeExpenseChart = lazy(() => import("./DashboardCharts").then((m) => ({
+ const ChartFallback = ({ height }) => <div style={{ height }} aria-hidden="true" />;
+ 
+ /* ---------------------------------- dashboard ---------------------------------- */
+-export function Dashboard({ accounts, categories, transactions, balances, budgets, onGoTx, onNavigate, widgets, onCustomize }) {
++export function Dashboard({ accounts, categories, transactions, balances, budgets, onGoTx, onNavigate, widgets, onCustomize, cardAccent = null }) {
+   const w = widgets || defaultWidgetPrefs();
+   const { netWorth, totalAssets, totalDebt } = accountTotals(accounts, balances);
+ 
+@@ -138,7 +138,7 @@ export function Dashboard({ accounts, categories, transactions, balances, budget
+     <div className="dash">
+       {w.stats && (
+         <div className="stat-row">
+-          <StatCard label="Net worth" value={fmt(netWorth)} tone="brass" icon={Wallet} />
++          <StatCard label="Net worth" value={fmt(netWorth)} tone="brass" icon={Wallet} accent={cardAccent} />
+           <StatCard label="Total assets" value={fmt(totalAssets)} tone="teal" icon={ArrowUpRight} />
+           <StatCard label="Total debt" value={fmt(totalDebt)} tone={totalDebt === 0 ? "teal" : "rust"} icon={CreditCard} />
+           <StatCard label="This month, net" value={fmt(monthNet)} tone={monthNet >= 0 ? "teal" : "rust"} icon={monthNet >= 0 ? ArrowUpRight : ArrowDownRight} />
+diff --git a/Source/Amble/components/views/MoreView.jsx b/Source/Amble/components/views/MoreView.jsx
+index 161a479..f5db40c 100644
+--- a/Source/Amble/components/views/MoreView.jsx
++++ b/Source/Amble/components/views/MoreView.jsx
+@@ -299,6 +299,12 @@ function PatchNoteText({ text }) {
+   );
+ }
+ 
++// The switches in Settings > Dynamic Elements. `key` matches the saved preference (see normalizeDynamicPrefs).
++const DYNAMIC_ROWS = [
++  { key: "holidayAccents", label: "Holiday Accents", description: "Small seasonal touches on the logo, sidebar and Net worth card, like a Santa hat in December." },
++  { key: "taxCountdown", label: "Tax Day Countdown", description: "Days left until Tax Day, shown on the Taxes tab from mid-March to April 15. Only for US dollar accounts." },
++];
++
+ export function MoreView({
+   onExportJSON, onImportJSON, onExportCSV, transactionCount, themeMode, onChangeThemeMode,
+   currency, onChangeCurrency, accountCount, budgetCount, categoryCount, onRefreshCategoryColors,
+@@ -310,6 +316,7 @@ export function MoreView({
+   sidebarSections = [], sidebarVisible = {}, sidebarFooterMetric = "netWorth", sidebarShowNumbers = false, onChangeSidebarShowNumbers,
+   onToggleSidebarSection, onReorderSidebarSection, onChangeSidebarFooterMetric,
+   shortcutTabs = [],
++  dynamicPrefs = { holidayAccents: true, taxCountdown: true }, onChangeDynamicPref,
+ }) {
+   const [tab, setTab] = useState("settings");
+   const fileInputRef = useRef(null);
+@@ -408,6 +415,38 @@ export function MoreView({
+         </div>
+       )}
+ 
++      {tab === "settings" && (
++        <div className="card">
++          <div className="card-title">Dynamic Elements</div>
++          <p className="settings-desc">Small touches that change with the date. Each one can be turned off on its own.</p>
++          {DYNAMIC_ROWS.map((row, index) => (
++            <div
++              key={row.key}
++              className="settings-row"
++              style={index === DYNAMIC_ROWS.length - 1 ? { borderBottom: "none", paddingBottom: 0, marginBottom: 0 } : undefined}
++            >
++              <div>
++                <div className="settings-row-label">{row.label}</div>
++                <div className="settings-desc">{row.description}</div>
++              </div>
++              <div className="seg theme-mode-seg" role="group" aria-label={row.label}>
++                {[[true, "On"], [false, "Off"]].map(([value, label]) => (
++                  <button
++                    key={label}
++                    type="button"
++                    className={`seg-btn ${dynamicPrefs[row.key] === value ? "active" : ""}`}
++                    aria-pressed={dynamicPrefs[row.key] === value}
++                    onClick={() => onChangeDynamicPref && onChangeDynamicPref(row.key, value)}
++                  >
++                    {label}
++                  </button>
++                ))}
++              </div>
++            </div>
++          ))}
++        </div>
++      )}
++
+       {tab === "settings" && (
+         <div className="card">
+           <div className="card-title">Dashboard</div>
+diff --git a/Source/Amble/components/views/PlanView.jsx b/Source/Amble/components/views/PlanView.jsx
+index 59ffff2..e919888 100644
+--- a/Source/Amble/components/views/PlanView.jsx
++++ b/Source/Amble/components/views/PlanView.jsx
+@@ -5,7 +5,7 @@ import {
+ } from "lucide-react";
+ import {
+   addMonths, dayOfWeek, daysInMonth, firstOfMonth, generateBillOccurrences,
+-  addDays, FREQUENCY_LABELS, goalProgress, monthLabel, occurrenceStatus, resolveBillCategoryId, sortedGoalsList,
++  addDays, FREQUENCY_LABELS, goalProgress, hasBillAmount, monthLabel, occurrenceStatus, resolveBillCategoryId, sortedGoalsList,
+ } from "../../state/planning";
+ import { fmt, fmtDate } from "../../utils/format";
+ import { parseContribution } from "../../state/inputs";
+@@ -21,6 +21,13 @@ const GOAL_HORIZON_DAYS = 30; // "Upcoming Goals" includes dated goals due withi
+ const OVERDUE_WINDOW_DAYS = 30; // the Overdue stat only counts unpaid bills that came due within this many days
+ const CARRYOVER_DAYS = 7;     // on the current month, unpaid bills from the last N days of the previous month stay in the bills list
+ 
++// The amount on a bill row: signed, or a plain "-" for a bill saved without an amount. Once a transaction is
++// linked (the bill was paid), the real transaction's amount is shown instead.
++function BillAmount({ bill, linkedTx, tag: Tag }) {
++  if (!linkedTx && !hasBillAmount(bill)) return <Tag className="amount muted" title="No amount set">-</Tag>;
++  return <Tag className={`amount ${bill.type === "income" ? "tone-teal" : "tone-rust"}`}>{bill.type === "income" ? "+" : "−"}{fmt(linkedTx ? linkedTx.amount : bill.amount)}</Tag>;
++}
++
+ // Every bill occurrence due in [start, end], oldest first, with its status.
+ function billRowsForRange(bills, start, end, today) {
+   const rows = [];
+@@ -227,7 +234,7 @@ export function PlanView({
+           </div>
+         </div>
+         <div className="plan-row-side">
+-          <span className={`amount ${bill.type === "income" ? "tone-teal" : "tone-rust"}`}>{bill.type === "income" ? "+" : "−"}{fmt(linkedTx ? linkedTx.amount : bill.amount)}</span>
++          <BillAmount bill={bill} linkedTx={linkedTx} tag="span" />
+           <span className={`plan-row-status ${paid ? "tone-teal" : status === "overdue" ? "tone-rust" : "muted"}`}>
+             {paid ? doneLabel(bill) : status === "overdue" ? "Overdue" : "Upcoming"}
+           </span>
+@@ -358,9 +365,7 @@ export function PlanView({
+               {linkedTx && <> · linked to “{linkedTx.description || bill.name}”</>}
+             </div>
+           </div>
+-          <div className={`amount ${bill.type === "income" ? "tone-teal" : "tone-rust"}`}>
+-            {bill.type === "income" ? "+" : "−"}{fmt(linkedTx ? linkedTx.amount : bill.amount)}
+-          </div>
++          <BillAmount bill={bill} linkedTx={linkedTx} tag="div" />
+           <div className="row-actions">
+             {status === "paid" ? (
+               <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onUnmarkPaid(bill.id, dateKey); }}><Undo2 size={13} /> Undo</button>
+diff --git a/Source/Amble/constants.js b/Source/Amble/constants.js
+index 6379cb9..dd2d507 100644
+--- a/Source/Amble/constants.js
++++ b/Source/Amble/constants.js
+@@ -246,3 +246,6 @@ export const WIDGETS_KEY = "amble-dashboard-widgets-v1";
+ export const SIDEBAR_KEY = "amble-sidebar-prefs-v1";
+ 
+ export const STATUS_KEY = "amble-status-prefs-v1";
++
++// Dynamic Elements: the on/off switches for holiday accents and the Tax Day countdown.
++export const DYNAMIC_KEY = "amble-dynamic-elements-v1";
+diff --git a/Source/Amble/hooks/useToday.js b/Source/Amble/hooks/useToday.js
+new file mode 100644
+index 0000000..02d920e
+--- /dev/null
++++ b/Source/Amble/hooks/useToday.js
+@@ -0,0 +1,42 @@
++import { useEffect, useState } from "react";
++import { previewDateFromSearch, startOfDay } from "../utils/seasonal";
++
++// The current calendar day, kept up to date while the app stays open. Amble is a desktop app that can run for days
++// without a restart, so "today" is re-read at local midnight, and again when the window regains focus (a laptop
++// that slept past midnight won't have run its timer on time). Returns the same Date object until the day actually
++// changes, so anything built from it only recomputes once a day.
++//
++// In development only, ?previewDate=YYYY-MM-DD pretends it is that day so the accents can be looked at any time of year.
++export function useToday() {
++  const [preview] = useState(() => {
++    try {
++      return previewDateFromSearch(globalThis.location?.search, Boolean(import.meta.env?.DEV));
++    } catch (e) {
++      return null;
++    }
++  });
++  const [today, setToday] = useState(() => preview || startOfDay(new Date()));
++
++  useEffect(() => {
++    if (preview) return undefined; // a fixed preview day never moves
++    const refresh = () => setToday((prev) => {
++      const now = startOfDay(new Date());
++      return now.getTime() === prev.getTime() ? prev : now;
++    });
++    let timer;
++    const schedule = () => {
++      const now = new Date();
++      const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
++      timer = setTimeout(() => { refresh(); schedule(); }, nextMidnight - now);
++    };
++    schedule();
++    const canListen = typeof window !== "undefined" && typeof window.addEventListener === "function";
++    if (canListen) window.addEventListener("focus", refresh);
++    return () => {
++      clearTimeout(timer);
++      if (canListen && typeof window.removeEventListener === "function") window.removeEventListener("focus", refresh);
++    };
++  }, [preview]);
++
++  return today;
++}
+diff --git a/Source/Amble/state/inputs.js b/Source/Amble/state/inputs.js
+index 22e9961..c4f5999 100644
+--- a/Source/Amble/state/inputs.js
++++ b/Source/Amble/state/inputs.js
+@@ -50,10 +50,16 @@ export function checkTransactionForm({ type, date, amount, accountId, toAccountI
+   return ok({ amount: amt.value });
+ }
+ 
++// A bill's amount is optional: leave it blank for a bill whose amount isn't known yet (a utility bill that varies,
++// say) and it is saved as 0, which the Plan tab shows as "-". Anything typed still has to be a real positive amount.
+ export function checkBillForm({ name, amount, accountId, dueDate, recurring, hasEndDate, endDate }) {
+   if (!String(name || "").trim()) return empty("Enter a name.");
+-  const amt = checkMoney(amount, POSITIVE);
+-  if (amt.problem) return amt.problem;
++  let billAmount = 0;
++  if (String(amount ?? "").trim() !== "") {
++    const amt = checkMoney(amount, POSITIVE);
++    if (amt.problem) return amt.problem;
++    billAmount = amt.value;
++  }
+   if (!accountId) return empty("Choose an account.");
+   const dueIssue = dateProblem(dueDate, { required: true });
+   if (dueIssue) return dueIssue;
+@@ -61,7 +67,7 @@ export function checkBillForm({ name, amount, accountId, dueDate, recurring, has
+     const endIssue = dateProblem(endDate, { required: false });
+     if (endIssue) return endIssue;
+   }
+-  return ok({ amount: amt.value });
++  return ok({ amount: billAmount });
+ }
+ 
+ // `balanceInput` is "what you have" for assets and "what you owe" for credit/loan accounts.
+diff --git a/Source/Amble/state/planning.js b/Source/Amble/state/planning.js
+index 11ae198..4e10d18 100644
+--- a/Source/Amble/state/planning.js
++++ b/Source/Amble/state/planning.js
+@@ -39,6 +39,10 @@ export const FREQUENCY_OPTIONS = [
+   { value: "semiannually", label: "Semi-annually" },
+   { value: "yearly", label: "Yearly" },
+ ];
++// A bill saved without an amount is stored as 0. The Plan tab shows "-" for it instead of $0.00, and every total
++// that adds bills up just counts it as nothing.
++export const hasBillAmount = (bill) => Number(bill?.amount) > 0;
++
+ export const FREQUENCY_LABELS = Object.fromEntries(FREQUENCY_OPTIONS.map((f) => [f.value, f.label]));
+ 
+ /* ---------------------------------- date helpers ---------------------------------- */
+diff --git a/Source/Amble/styles/theme.css b/Source/Amble/styles/theme.css
+index 3b9830d..cf0f782 100644
+--- a/Source/Amble/styles/theme.css
++++ b/Source/Amble/styles/theme.css
+@@ -858,3 +858,31 @@ textarea.input { resize:vertical; min-height:72px; line-height:1.45; }
+   .link-row-date { grid-column:1; grid-row:2; font-size:11.5px; }
+   .link-row-amount { grid-column:2; grid-row:1 / span 2; flex-direction:column; align-items:flex-end; gap:3px; }
+ }
++
++/* ---------------------------------- Dynamic Elements ----------------------------------
++   Holiday accents (SeasonalAccents.jsx) and the Tax Day countdown. The artwork is only ever laid on top of
++   existing elements, absolutely positioned, so it can't move or resize anything. */
++.fx { position:absolute; display:block; line-height:0; pointer-events:none; z-index:5; }
++.fx-flow { position:relative; flex-shrink:0; }
++.fx-fireworks { display:block; position:relative; }
++/* Dark pieces (bat, pilgrim hat, pot of gold, web) get a thin light edge so they don't vanish on the dark theme. */
++.app-root.dark .fx-glow { filter: drop-shadow(0 0 1px rgba(255,255,255,.85)); }
++
++/* The logo, sidebar and cards become positioning contexts for the artwork. */
++.sidebar { position:relative; }
++.brand-mark { position:relative; overflow:visible; }
++.sidebar-footer { position:relative; }
++.stat-card.has-accent { position:relative; }
++.stat-card.has-web { overflow:hidden; }
++.view-title { position:relative; }
++
++/* Things standing on the line above the sidebar footer. Hidden when the window is short, where the tabs would run into them. */
++.fx-shelf { position:absolute; left:0; bottom:calc(100% - 1px); display:flex; align-items:flex-end; gap:8px; pointer-events:none; z-index:5; }
++@media (max-height: 575px) { .fx-shelf { display:none; } }
++
++/* Tax Day countdown: a small amber badge on the Taxes tab and a pill beside the Taxes title. */
++.nav-tax-badge { margin-left:auto; flex-shrink:0; font-family:'JetBrains Mono Variable',monospace; font-size:11px; font-weight:600; line-height:1; padding:3px 7px; border-radius:999px; color:var(--amber); border:1px solid var(--amber); background:color-mix(in srgb, var(--amber) 16%, transparent); }
++.nav-tax-badge ~ .nav-popout-dot, .nav-tax-badge ~ .nav-shortcut-hint { margin-left:8px; }
++.topbar-title { display:flex; align-items:center; gap:14px; min-width:0; }
++.tax-countdown-pill { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:500; padding:5px 11px; border-radius:999px; color:var(--amber); border:1px solid var(--amber); background:color-mix(in srgb, var(--amber) 14%, transparent); white-space:nowrap; }
++@media (max-width: 520px) { .app-shell-popout .topbar-title { justify-content:center; flex-wrap:wrap; } }
+diff --git a/Source/Amble/utils/seasonal.js b/Source/Amble/utils/seasonal.js
+new file mode 100644
+index 0000000..e09ffc5
+--- /dev/null
++++ b/Source/Amble/utils/seasonal.js
+@@ -0,0 +1,249 @@
++// Date logic for the "Dynamic Elements" feature: which holiday accents are showing on a given day, and the
++// Tax Day countdown. Everything here is pure (a Date in, plain data out) so it can be tested without a DOM.
++//
++// All dates are local calendar days (never toISOString - see utils/dates.js for why). A window is inclusive
++// at both ends, so "Dec 1 to Dec 26" shows all day on both the 1st and the 26th.
++
++const DAY_MS = 86400000;
++
++export const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
++const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
++const daysBetween = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / DAY_MS);
++
++/* ------------------------------ floating holidays ------------------------------ */
++
++// 4th Thursday of November.
++export function thanksgivingOf(year) {
++  const firstOfNov = new Date(year, 10, 1).getDay(); // 0 = Sunday
++  const firstThursday = 1 + ((4 - firstOfNov + 7) % 7);
++  return new Date(year, 10, firstThursday + 21);
++}
++
++// Western (Gregorian) Easter Sunday - the standard Meeus/Jones/Butcher computus.
++export function easterOf(year) {
++  const a = year % 19;
++  const b = Math.floor(year / 100);
++  const c = year % 100;
++  const d = Math.floor(b / 4);
++  const e = b % 4;
++  const f = Math.floor((b + 8) / 25);
++  const g = Math.floor((b - f + 1) / 3);
++  const h = (19 * a + b - d - g + 15) % 30;
++  const i = Math.floor(c / 4);
++  const k = c % 4;
++  const l = (32 + 2 * e + 2 * i - h - k) % 7;
++  const m = Math.floor((a + 11 * h + 22 * l) / 451);
++  const month = Math.floor((h + l - 7 * m + 114) / 31); // 3 = March, 4 = April
++  const day = ((h + l - 7 * m + 114) % 31) + 1;
++  return new Date(year, month - 1, day);
++}
++
++// Lunar New Year (the first day) is set by the lunar calendar, so it is looked up rather than computed. Intl's
++// Chinese calendar is a day out for some years, which is why this is a table. Years outside it fall back to Intl
++// (see below) rather than showing nothing.
++const LUNAR_NEW_YEAR = {
++  2024: [2, 10], 2025: [1, 29], 2026: [2, 17], 2027: [2, 6], 2028: [1, 26], 2029: [2, 13], 2030: [2, 3],
++  2031: [1, 23], 2032: [2, 11], 2033: [1, 31], 2034: [2, 19], 2035: [2, 8], 2036: [1, 28], 2037: [2, 15],
++  2038: [2, 4], 2039: [1, 24], 2040: [2, 12],
++};
++
++function lunarNewYearFromIntl(year) {
++  try {
++    const fmt = new Intl.DateTimeFormat("en-u-ca-chinese", { month: "numeric", day: "numeric" });
++    // Walk January 15 to February 25 for the first day Intl calls month 1, day 1.
++    for (let d = new Date(year, 0, 15); d <= new Date(year, 1, 25); d = addDays(d, 1)) {
++      const parts = fmt.formatToParts(d);
++      const month = parts.find((p) => p.type === "month")?.value;
++      const day = parts.find((p) => p.type === "day")?.value;
++      if (month === "1" && day === "1") return d;
++    }
++  } catch (e) { /* no Intl calendar support - show nothing */ }
++  return null;
++}
++
++export function lunarNewYearOf(year) {
++  const known = LUNAR_NEW_YEAR[year];
++  return known ? new Date(year, known[0] - 1, known[1]) : lunarNewYearFromIntl(year);
++}
++
++/* ------------------------------ holiday accents ------------------------------ */
++
++// Each event says when it runs (`window`, inclusive), which day it is "about" (`peak`, used to break ties when two
++// overlap) and which slots it fills. Slots hold the *name* of the artwork; where and how big it is drawn lives
++// with the artwork (components/common/SeasonalAccents.jsx).
++//   logo   - sits on the Amble logo        corner - sidebar's top-right corner, beside the wordmark
++//   shelf  - rests on the sidebar footer   card   - corner of the Net worth card
++//   title  - beside the page title
++const d = (y, m, day) => new Date(y, m - 1, day);
++
++const EVENTS = [
++  {
++    id: "christmas",
++    peak: (y) => d(y, 12, 25),
++    window: (y) => [d(y, 12, 1), d(y, 12, 26)],
++    logo: "santaHat", corner: "snow", card: "holly",
++    // The pile of presents grows through the month: one box early on, all three from the 17th.
++    shelf: (day) => ({ art: "presents", count: day.getDate() >= 17 ? 3 : day.getDate() >= 9 ? 2 : 1 }),
++  },
++  {
++    id: "thanksgiving",
++    peak: (y) => thanksgivingOf(y),
++    window: (y) => [addDays(thanksgivingOf(y), -13), thanksgivingOf(y)],
++    logo: "pilgrimHat", card: "leaves", shelf: () => ({ art: "cornucopia" }),
++  },
++  {
++    id: "halloween",
++    peak: (y) => d(y, 10, 31),
++    window: (y) => [d(y, 10, 17), d(y, 10, 31)],
++    logo: "bat", corner: "cobweb", card: "cobweb", title: "bat", shelf: () => ({ art: "pumpkin" }),
++  },
++  {
++    id: "newYear",
++    peak: (y) => d(y, 1, 1),
++    window: (y) => [d(y - 1, 12, 30), d(y, 1, 2)], // keyed by the new year, so it opens in the old one
++    logo: "partyHat", corner: "confetti",
++    shelf: (day) => ({ art: "newYear", year: day.getMonth() === 11 ? day.getFullYear() + 1 : day.getFullYear() }),
++  },
++  {
++    id: "lunarNewYear",
++    peak: (y) => lunarNewYearOf(y),
++    window: (y) => { const l = lunarNewYearOf(y); return l && [addDays(l, -2), addDays(l, 5)]; },
++    corner: "lanterns", shelf: () => ({ art: "envelopes" }),
++  },
++  {
++    id: "valentines",
++    peak: (y) => d(y, 2, 14),
++    window: (y) => [d(y, 2, 7), d(y, 2, 14)],
++    logo: "heart", corner: "smallHearts", shelf: () => ({ art: "twoHearts" }),
++  },
++  {
++    id: "stPatricks",
++    peak: (y) => d(y, 3, 17),
++    window: (y) => [d(y, 3, 10), d(y, 3, 17)],
++    logo: "leprechaunHat", shelf: () => ({ art: "potOfGold" }),
++  },
++  {
++    id: "easter",
++    peak: (y) => easterOf(y),
++    window: (y) => [addDays(easterOf(y), -7), easterOf(y)],
++    logo: "bunnyEars", shelf: () => ({ art: "eggs" }),
++  },
++  {
++    id: "fourthOfJuly",
++    peak: (y) => d(y, 7, 4),
++    window: (y) => [d(y, 6, 29), d(y, 7, 5)],
++    logo: "firework", corner: "bunting", shelf: () => ({ art: "fireworks" }),
++  },
++  {
++    id: "autumn",
++    peak: (y) => d(y, 9, 22),
++    window: (y) => [d(y, 9, 20), d(y, 9, 26)],
++    logo: "mapleLeaf", shelf: () => ({ art: "leaves" }),
++  },
++];
++
++export const HOLIDAY_IDS = EVENTS.map((e) => e.id);
++
++// Events running on `day`, nearest to their own day first. A window can open in the previous year (New Year) or
++// run into the next one, so the neighbouring years are checked too.
++function liveEvents(day) {
++  const live = [];
++  for (const event of EVENTS) {
++    for (let year = day.getFullYear() - 1; year <= day.getFullYear() + 1; year++) {
++      const win = event.window(year);
++      if (!win) continue;
++      const [start, end] = win;
++      if (day >= startOfDay(start) && day <= startOfDay(end)) {
++        live.push({ event, distance: Math.abs(daysBetween(event.peak(year), day)) });
++        break;
++      }
++    }
++  }
++  // Closest to its own day wins; the order the events are listed in settles a tie.
++  return live.sort((a, b) => a.distance - b.distance || EVENTS.indexOf(a.event) - EVENTS.indexOf(b.event));
++}
++
++const MAX_SHELF_ITEMS = 2;
++
++/**
++ * What to draw on `date`. One accent per single-spot slot (logo, sidebar corner, Net worth card, page title),
++ * taken from the live holiday nearest its own day; the sidebar shelf can hold two side by side.
++ * Returns the artwork names to use, or null for a slot nobody is using today.
++ */
++export function activeAccents(date = new Date()) {
++  const day = startOfDay(date);
++  const live = liveEvents(day);
++  const first = (slot) => live.find(({ event }) => event[slot])?.event[slot] ?? null;
++  return {
++    events: live.map(({ event }) => event.id),
++    logo: first("logo"),
++    corner: first("corner"),
++    card: first("card"),
++    title: first("title"),
++    shelf: live.filter(({ event }) => event.shelf).slice(0, MAX_SHELF_ITEMS).map(({ event }) => event.shelf(day)),
++  };
++}
++
++/* ------------------------------ Tax Day countdown ------------------------------ */
++
++const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
++const isWeekend = (date) => date.getDay() === 0 || date.getDay() === 6;
++
++// DC's Emancipation Day (Apr 16, observed on the Friday before or the Monday after when it lands on a weekend)
++// counts as a holiday for the IRS deadline, which is why Tax Day was Apr 18 in 2022 and 2023.
++function isEmancipationDayObserved(date) {
++  if (date.getMonth() !== 3) return false;
++  const observed = new Date(date.getFullYear(), 3, 16);
++  if (observed.getDay() === 6) observed.setDate(15);
++  else if (observed.getDay() === 0) observed.setDate(17);
++  return date.getDate() === observed.getDate();
++}
++
++// The federal filing deadline: April 15, or the next business day when that is a weekend or a DC holiday.
++export function taxDayOf(year) {
++  let due = new Date(year, 3, 15);
++  while (isWeekend(due) || isEmancipationDayObserved(due)) due = addDays(due, 1);
++  return due;
++}
++
++/**
++ * The countdown for `date`, or null outside the window (March 15 through Tax Day itself).
++ * { daysLeft, dueLabel ("Apr 15"), badge ("21d" / "Today"), label ("Tax Day is Apr 15 · 21 days left") }
++ */
++export function taxCountdown(date = new Date()) {
++  const day = startOfDay(date);
++  const due = taxDayOf(day.getFullYear());
++  const start = new Date(day.getFullYear(), 2, 15);
++  if (day < start || day > due) return null;
++  const daysLeft = daysBetween(day, due);
++  const dueLabel = `${MONTH_SHORT[due.getMonth()]} ${due.getDate()}`;
++  return {
++    daysLeft,
++    dueLabel,
++    badge: daysLeft === 0 ? "Today" : `${daysLeft}d`,
++    label: daysLeft === 0 ? "Tax Day is today" : `Tax Day is ${dueLabel} · ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`,
++  };
++}
++
++/* ------------------------------ preferences ------------------------------ */
++
++export const defaultDynamicPrefs = () => ({ holidayAccents: true, taxCountdown: true });
++
++// Anything missing or not a real boolean falls back to on, so a damaged or older save can't switch a feature
++// off by accident, and a toggle added later starts on for people who already have the old save.
++export function normalizeDynamicPrefs(saved) {
++  const defaults = defaultDynamicPrefs();
++  if (!saved || typeof saved !== "object") return defaults;
++  return Object.fromEntries(Object.keys(defaults).map((key) => [key, typeof saved[key] === "boolean" ? saved[key] : defaults[key]]));
++}
++
++// Developer aid: opening the dev server with ?previewDate=2026-10-25 pretends it is that day. Never read in a
++// production build, so it can't affect anyone using the real app.
++export function previewDateFromSearch(search, isDev) {
++  if (!isDev) return null;
++  const match = /[?&]previewDate=(\d{4})-(\d{2})-(\d{2})(?:&|$)/.exec(String(search || ""));
++  if (!match) return null;
++  const [y, m, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
++  const date = new Date(y, m - 1, day);
++  return date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === day ? date : null;
++}
+diff --git a/Source/tests/bill-year-grid.test.jsx b/Source/tests/bill-year-grid.test.jsx
+index 0e0c4b5..b763f2f 100644
+--- a/Source/tests/bill-year-grid.test.jsx
++++ b/Source/tests/bill-year-grid.test.jsx
+@@ -5,6 +5,7 @@ import { BillYearGrid } from "../Amble/components/views/BillYearGrid";
+ import { PlanView } from "../Amble/components/views/PlanView";
+ import { buildYearGrid, generateBillOccurrences, yearCellState } from "../Amble/state/planning";
+ import { seededRandom } from "./helpers";
++import { todayStr } from "../Amble/utils/dates";
+ 
+ const TODAY = "2026-12-07";
+ let n = 0;
+@@ -270,6 +271,32 @@ describe("<BillYearGrid/>", () => {
+   });
+ });
+ 
++describe("bills saved without an amount", () => {
++  it("show a dash in the Year view instead of $0.00, next to bills that do have one", () => {
++    const { r } = mountGrid([bill({ name: "Water", amount: 0 }), bill({ name: "Rent", amount: 1200 })]);
++    const amounts = r.root.findAll((x) => x.type === "td" && String(x.props.className || "").includes("bg-amt")).map(textOf);
++    expect(amounts).toContain("-");
++    expect(amounts.some((t) => t.includes("1,200"))).toBe(true);
++    expect(amounts.some((t) => t.includes("0.00") && !t.includes("1,200"))).toBe(false);
++  });
++
++  it("show a dash in the Plan tab's bill list too, and the real amount once a transaction is linked", () => {
++    const noop2 = () => {};
++    const day = todayStr();
++    const props = { goals: [], accounts: [{ id: "a", name: "Checking", type: "checking", startingBalance: 0 }], categories: [], transactions: [{ id: "t1", type: "expense", amount: 42.5, date: day, description: "Water", accountId: "a" }], balances: {}, activeBudgetId: null,
++      onAddBill: noop2, onEditBill: noop2, onAddGoal: noop2, onEditGoal: noop2, onAddContribution: noop2, onMarkPaid: noop2, onUnmarkPaid: noop2, onAssignTransaction: noop2, onLinkTransaction: noop2 };
++    const water = bill({ name: "Water", amount: 0, recurring: false, dueDate: day });
++    let r;
++    act(() => { r = TestRenderer.create(<PlanView {...props} bills={[water]} />); });
++    const amountTexts = () => r.root.findAll((x) => x.type !== undefined && typeof x.type === "string" && String(x.props.className || "").split(" ").includes("amount")).map(textOf);
++    expect(amountTexts().length).toBeGreaterThan(0);
++    expect(amountTexts().every((t) => t === "-")).toBe(true);
++    // paid: linked to a real transaction, so its amount is shown
++    act(() => { r.update(<PlanView {...props} bills={[{ ...water, completions: { [day]: "t1" } }]} />); });
++    expect(amountTexts().some((t) => t.includes("42.50"))).toBe(true);
++  });
++});
++
+ describe("<PlanView/> Calendar | Year toggle", () => {
+   it("switches between the calendar and the year grid", () => {
+     const noop2 = () => {};
+diff --git a/Source/tests/inputs.test.js b/Source/tests/inputs.test.js
+index 7a9bb8d..ea7cc90 100644
+--- a/Source/tests/inputs.test.js
++++ b/Source/tests/inputs.test.js
+@@ -79,6 +79,20 @@ describe("checkTransactionForm", () => {
+ describe("checkBillForm", () => {
+   const good = { name: "Rent", amount: "1200", accountId: "a", dueDate: "2026-10-01", recurring: true, hasEndDate: false, endDate: "" };
+   it("accepts a good bill", () => expect(checkBillForm(good)).toMatchObject({ valid: true, amount: 1200 }));
++  it("accepts a bill with no amount and saves it as 0", () => {
++    expect(checkBillForm({ ...good, amount: "" })).toMatchObject({ valid: true, amount: 0 });
++    expect(checkBillForm({ ...good, amount: "   " })).toMatchObject({ valid: true, amount: 0 });
++    expect(checkBillForm({ ...good, amount: undefined })).toMatchObject({ valid: true, amount: 0 });
++  });
++  it("still checks an amount that was typed", () => {
++    expect(checkBillForm({ ...good, amount: "0" }).valid).toBe(false);
++    expect(checkBillForm({ ...good, amount: "-5" }).valid).toBe(false);
++    expect(checkBillForm({ ...good, amount: "abc" }).valid).toBe(false);
++  });
++  it("still needs the other fields when the amount is blank", () => {
++    expect(checkBillForm({ ...good, amount: "", name: "" }).valid).toBe(false);
++    expect(checkBillForm({ ...good, amount: "", accountId: "" }).valid).toBe(false);
++  });
+   it("requires name, amount, account and a valid due date", () => {
+     expect(checkBillForm({ ...good, name: "  " }).valid).toBe(false);
+     expect(checkBillForm({ ...good, amount: "1e999" }).valid).toBe(false);
+diff --git a/Source/tests/seasonal.test.js b/Source/tests/seasonal.test.js
+new file mode 100644
+index 0000000..e508f0b
+--- /dev/null
++++ b/Source/tests/seasonal.test.js
+@@ -0,0 +1,235 @@
++import { describe, expect, it } from "vitest";
++import {
++  activeAccents, defaultDynamicPrefs, easterOf, lunarNewYearOf, normalizeDynamicPrefs, previewDateFromSearch,
++  taxCountdown, taxDayOf, thanksgivingOf,
++} from "../Amble/utils/seasonal";
++
++const on = (y, m, d) => activeAccents(new Date(y, m - 1, d));
++const ymd = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()];
++
++describe("floating holidays", () => {
++  it("finds Thanksgiving (4th Thursday of November)", () => {
++    expect(ymd(thanksgivingOf(2026))).toEqual([2026, 11, 26]);
++    expect(ymd(thanksgivingOf(2027))).toEqual([2027, 11, 25]);
++    expect(ymd(thanksgivingOf(2028))).toEqual([2028, 11, 23]);
++    expect(ymd(thanksgivingOf(2023))).toEqual([2023, 11, 23]); // November 1st was a Wednesday
++  });
++
++  it("finds Easter Sunday", () => {
++    expect(ymd(easterOf(2025))).toEqual([2025, 4, 20]);
++    expect(ymd(easterOf(2026))).toEqual([2026, 4, 5]);
++    expect(ymd(easterOf(2027))).toEqual([2027, 3, 28]);
++    expect(ymd(easterOf(2038))).toEqual([2038, 4, 25]); // the latest possible
++  });
++
++  it("looks up Lunar New Year, including years where Intl's Chinese calendar is a day out", () => {
++    expect(ymd(lunarNewYearOf(2026))).toEqual([2026, 2, 17]);
++    expect(ymd(lunarNewYearOf(2027))).toEqual([2027, 2, 6]);
++    expect(ymd(lunarNewYearOf(2028))).toEqual([2028, 1, 26]);
++  });
++});
++
++describe("holiday windows", () => {
++  const live = (y, m, d) => on(y, m, d).events;
++
++  it("shows nothing on an ordinary day", () => {
++    const quiet = on(2027, 5, 10);
++    expect(quiet).toEqual({ events: [], logo: null, corner: null, card: null, title: null, shelf: [] });
++  });
++
++  it("runs Christmas from Dec 1 through Dec 26, inclusive", () => {
++    expect(live(2026, 11, 30)).toEqual([]);
++    expect(live(2026, 12, 1)).toEqual(["christmas"]);
++    expect(live(2026, 12, 26)).toEqual(["christmas"]);
++    expect(live(2026, 12, 27)).toEqual([]);
++  });
++
++  it("grows the pile of presents through December", () => {
++    expect(on(2026, 12, 1).shelf).toEqual([{ art: "presents", count: 1 }]);
++    expect(on(2026, 12, 8).shelf[0].count).toBe(1);
++    expect(on(2026, 12, 9).shelf[0].count).toBe(2);
++    expect(on(2026, 12, 16).shelf[0].count).toBe(2);
++    expect(on(2026, 12, 17).shelf[0].count).toBe(3);
++    expect(on(2026, 12, 26).shelf[0].count).toBe(3);
++  });
++
++  it("gives Christmas the santa hat, snow and holly", () => {
++    expect(on(2026, 12, 10)).toMatchObject({ logo: "santaHat", corner: "snow", card: "holly", title: null });
++  });
++
++  it("runs Thanksgiving for the 14 days ending on the day", () => {
++    expect(live(2027, 11, 11)).toEqual([]);
++    expect(live(2027, 11, 12)).toEqual(["thanksgiving"]);
++    expect(live(2027, 11, 25)).toEqual(["thanksgiving"]);
++    expect(live(2027, 11, 26)).toEqual([]);
++    expect(on(2027, 11, 20)).toMatchObject({ logo: "pilgrimHat", card: "leaves", shelf: [{ art: "cornucopia" }] });
++  });
++
++  it("moves Thanksgiving with the calendar", () => {
++    expect(live(2026, 11, 13)).toEqual(["thanksgiving"]);
++    expect(live(2026, 11, 12)).toEqual([]);
++  });
++
++  it("runs Halloween Oct 17-31 with the web in two places and a bat by the title", () => {
++    expect(live(2027, 10, 16)).toEqual([]);
++    expect(on(2027, 10, 17)).toMatchObject({ logo: "bat", corner: "cobweb", card: "cobweb", title: "bat", shelf: [{ art: "pumpkin" }] });
++    expect(live(2027, 10, 31)).toEqual(["halloween"]);
++    expect(live(2027, 11, 1)).toEqual([]);
++  });
++
++  it("opens New Year on Dec 30 and shows the coming year, then keeps the same year until Jan 2", () => {
++    expect(live(2026, 12, 29)).toEqual([]);
++    expect(on(2026, 12, 30)).toMatchObject({ events: ["newYear"], logo: "partyHat", corner: "confetti", shelf: [{ art: "newYear", year: 2027 }] });
++    expect(on(2026, 12, 31).shelf).toEqual([{ art: "newYear", year: 2027 }]);
++    expect(on(2027, 1, 1).shelf).toEqual([{ art: "newYear", year: 2027 }]);
++    expect(live(2027, 1, 2)).toEqual(["newYear"]);
++    expect(live(2027, 1, 3)).toEqual([]);
++  });
++
++  it("runs Lunar New Year from 2 days before through 5 days after, without touching the logo", () => {
++    expect(live(2027, 2, 3)).toEqual([]);
++    expect(on(2027, 2, 4)).toMatchObject({ events: ["lunarNewYear"], logo: null, corner: "lanterns", shelf: [{ art: "envelopes" }] });
++    expect(live(2027, 2, 6)).toEqual(["lunarNewYear"]); // the day itself; Valentine's Day opens the next day
++    expect(live(2027, 2, 11)).toEqual(expect.arrayContaining(["lunarNewYear"]));
++    expect(live(2027, 2, 12)).toEqual(["valentines"]);
++  });
++
++  it("runs Valentine's Day Feb 7-14", () => {
++    expect(live(2027, 2, 6)).toEqual(["lunarNewYear"]); // too early for Valentine's Day
++    expect(on(2027, 2, 14)).toMatchObject({ events: ["valentines"], logo: "heart", corner: "smallHearts", shelf: [{ art: "twoHearts" }] });
++    expect(live(2027, 2, 15)).toEqual([]);
++  });
++
++  it("runs St. Patrick's Day Mar 10-17", () => {
++    expect(live(2027, 3, 9)).toEqual([]);
++    expect(on(2027, 3, 10)).toMatchObject({ logo: "leprechaunHat", shelf: [{ art: "potOfGold" }] });
++    expect(live(2027, 3, 17)).toEqual(["stPatricks"]);
++    expect(live(2027, 3, 18)).toEqual([]);
++  });
++
++  it("runs Easter for the 7 days ending on Easter Sunday", () => {
++    expect(live(2027, 3, 20)).toEqual([]);
++    expect(on(2027, 3, 21)).toMatchObject({ logo: "bunnyEars", shelf: [{ art: "eggs" }] });
++    expect(live(2027, 3, 28)).toEqual(["easter"]);
++    expect(live(2027, 3, 29)).toEqual([]);
++  });
++
++  it("runs the Fourth of July Jun 29-Jul 5 with the banner in the corner", () => {
++    expect(live(2027, 6, 28)).toEqual([]);
++    expect(on(2027, 6, 29)).toMatchObject({ logo: "firework", corner: "bunting", shelf: [{ art: "fireworks" }] });
++    expect(live(2027, 7, 5)).toEqual(["fourthOfJuly"]);
++    expect(live(2027, 7, 6)).toEqual([]);
++  });
++
++  it("marks the first week of autumn Sep 20-26", () => {
++    expect(live(2027, 9, 19)).toEqual([]);
++    expect(on(2027, 9, 22)).toMatchObject({ logo: "mapleLeaf", shelf: [{ art: "leaves" }] });
++    expect(live(2027, 9, 27)).toEqual([]);
++  });
++
++  it("is not affected by the time of day", () => {
++    expect(activeAccents(new Date(2026, 11, 26, 23, 59, 59)).events).toEqual(["christmas"]);
++    expect(activeAccents(new Date(2026, 11, 1, 0, 0, 1)).events).toEqual(["christmas"]);
++  });
++});
++
++describe("overlapping holidays", () => {
++  // An early Easter overlaps St. Patrick's Day (Easter 2008 was Mar 23, so its week opened Mar 16).
++  it("gives the logo to the holiday whose day is nearest", () => {
++    const day = on(2008, 3, 16);
++    expect(day.events).toEqual(["stPatricks", "easter"]); // nearest first
++    expect(day.logo).toBe("leprechaunHat"); // 1 day from Mar 17 versus 7 days from Easter
++  });
++
++  it("keeps both on the shelf, nearest first, and caps it at two", () => {
++    const day = on(2008, 3, 16);
++    expect(day.shelf).toEqual([{ art: "potOfGold" }, { art: "eggs" }]);
++  });
++
++  it("shares Lunar New Year and Valentine's Day: the heart pin always wins the logo, the nearer holiday the corner", () => {
++    // 2027: Lunar New Year is Feb 6 (shown Feb 4-11) and Valentine's Day shows Feb 7-14.
++    const early = on(2027, 2, 8);
++    expect(early.events).toEqual(["lunarNewYear", "valentines"]);
++    expect(early.logo).toBe("heart"); // Lunar New Year has no logo piece
++    expect(early.corner).toBe("lanterns"); // 2 days from Lunar New Year, 6 from Valentine's
++    expect(early.shelf).toEqual([{ art: "envelopes" }, { art: "twoHearts" }]);
++    const late = on(2027, 2, 11);
++    expect(late.corner).toBe("smallHearts"); // now 5 days from Lunar New Year, 3 from Valentine's
++    expect(late.shelf).toEqual([{ art: "twoHearts" }, { art: "envelopes" }]);
++  });
++});
++
++describe("Tax Day", () => {
++  it("is April 15 when that is a weekday", () => {
++    expect(ymd(taxDayOf(2024))).toEqual([2024, 4, 15]);
++    expect(ymd(taxDayOf(2026))).toEqual([2026, 4, 15]);
++    expect(ymd(taxDayOf(2027))).toEqual([2027, 4, 15]);
++  });
++
++  it("moves past weekends and DC's Emancipation Day, like the real deadline", () => {
++    expect(ymd(taxDayOf(2022))).toEqual([2022, 4, 18]); // Apr 15 was Emancipation Day observed
++    expect(ymd(taxDayOf(2023))).toEqual([2023, 4, 18]); // Apr 15 Saturday, Apr 17 Emancipation Day observed
++    expect(ymd(taxDayOf(2028))).toEqual([2028, 4, 18]);
++  });
++
++  it("shows nothing before March 15", () => {
++    expect(taxCountdown(new Date(2027, 2, 14))).toBeNull();
++    expect(taxCountdown(new Date(2027, 0, 20))).toBeNull();
++  });
++
++  it("starts counting on March 15", () => {
++    expect(taxCountdown(new Date(2027, 2, 15))).toEqual({ daysLeft: 31, dueLabel: "Apr 15", badge: "31d", label: "Tax Day is Apr 15 · 31 days left" });
++  });
++
++  it("counts down and uses the singular on the last day", () => {
++    expect(taxCountdown(new Date(2027, 2, 25)).label).toBe("Tax Day is Apr 15 · 21 days left");
++    expect(taxCountdown(new Date(2027, 3, 14))).toMatchObject({ daysLeft: 1, badge: "1d", label: "Tax Day is Apr 15 · 1 day left" });
++  });
++
++  it("says so on the day and disappears the day after", () => {
++    expect(taxCountdown(new Date(2027, 3, 15, 23, 30))).toMatchObject({ daysLeft: 0, badge: "Today", label: "Tax Day is today" });
++    expect(taxCountdown(new Date(2027, 3, 16))).toBeNull();
++  });
++
++  it("counts to the moved date when the 15th is not the deadline", () => {
++    expect(taxCountdown(new Date(2028, 3, 15)).label).toBe("Tax Day is Apr 18 · 3 days left");
++    expect(taxCountdown(new Date(2028, 3, 18)).label).toBe("Tax Day is today");
++    expect(taxCountdown(new Date(2028, 3, 19))).toBeNull();
++  });
++});
++
++describe("preferences", () => {
++  it("starts with everything on", () => {
++    expect(defaultDynamicPrefs()).toEqual({ holidayAccents: true, taxCountdown: true });
++  });
++
++  it("keeps saved choices and fills in anything missing", () => {
++    expect(normalizeDynamicPrefs({ holidayAccents: false })).toEqual({ holidayAccents: false, taxCountdown: true });
++    expect(normalizeDynamicPrefs({ holidayAccents: true, taxCountdown: false })).toEqual({ holidayAccents: true, taxCountdown: false });
++  });
++
++  it("ignores damaged saves and unknown keys", () => {
++    expect(normalizeDynamicPrefs(null)).toEqual(defaultDynamicPrefs());
++    expect(normalizeDynamicPrefs("nope")).toEqual(defaultDynamicPrefs());
++    expect(normalizeDynamicPrefs({ holidayAccents: "no", taxCountdown: 0, greeting: false })).toEqual(defaultDynamicPrefs());
++  });
++});
++
++describe("preview date (development only)", () => {
++  it("is read from the query string in development", () => {
++    const date = previewDateFromSearch("?previewDate=2026-10-25", true);
++    expect(ymd(date)).toEqual([2026, 10, 25]);
++    expect(ymd(previewDateFromSearch("?x=1&previewDate=2027-02-06&y=2", true))).toEqual([2027, 2, 6]);
++  });
++
++  it("is ignored in a production build", () => {
++    expect(previewDateFromSearch("?previewDate=2026-10-25", false)).toBeNull();
++  });
++
++  it("rejects impossible or malformed dates", () => {
++    expect(previewDateFromSearch("?previewDate=2026-02-30", true)).toBeNull();
++    expect(previewDateFromSearch("?previewDate=tomorrow", true)).toBeNull();
++    expect(previewDateFromSearch("", true)).toBeNull();
++    expect(previewDateFromSearch(undefined, true)).toBeNull();
++  });
++});
+diff --git a/Source/tests/validate.test.js b/Source/tests/validate.test.js
+index 405ea63..d7daa0e 100644
+--- a/Source/tests/validate.test.js
++++ b/Source/tests/validate.test.js
+@@ -161,6 +161,12 @@ describe("categories, budgets, bills, goals", () => {
+     expect(r.report.quarantined.length).toBeGreaterThanOrEqual(3); // the 5, the null, the non-list
+   });
+ 
++  it("bills: a bill saved without an amount (stored as 0) is kept as it is", () => {
++    const r = run((s) => { s.bills[0].amount = 0; });
++    expect(r.state.bills).toHaveLength(1);
++    expect(r.state.bills[0].amount).toBe(0);
++  });
++
+   it("bills: a bill with no id is repaired (it used to be silently dropped); no due date is set aside", () => {
+     const r = run((s) => {
+       delete s.bills[0].id;

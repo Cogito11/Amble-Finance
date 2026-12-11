@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
-  Plus, Loader2, MoreHorizontal, Sliders, ExternalLink, ArrowLeft
+  Plus, Loader2, MoreHorizontal, Sliders, ExternalLink, ArrowLeft, CalendarClock
 } from "lucide-react";
 import { ConfirmDialog } from "./components/common/ConfirmDialog";
 import { ShortcutsModal } from "./components/common/Shortcuts";
@@ -23,7 +23,7 @@ import { Dashboard } from "./components/views/Dashboard";
 import { BudgetsView } from "./components/views/BudgetsView";
 import { TransactionsView } from "./components/views/TransactionsView";
 import { PlanView } from "./components/views/PlanView";
-import { NAV_ITEMS, SIDEBAR_KEY, STATUS_KEY, STATUS_SECTIONS, STORAGE_KEY, THEME_KEY, VIEW_TITLES, WIDGETS_KEY, defaultStatusPrefs, defaultWidgetPrefs } from "./constants";
+import { DYNAMIC_KEY, NAV_ITEMS, SIDEBAR_KEY, STATUS_KEY, STATUS_SECTIONS, STORAGE_KEY, THEME_KEY, VIEW_TITLES, WIDGETS_KEY, defaultStatusPrefs, defaultWidgetPrefs } from "./constants";
 import { computeBalances, nextTopAccountOrder, sortedAccountsList } from "./state/accounts";
 import { clearRemovedCategoryRefs, recolorCategoryAndChildren, refreshCategoryColors as redistributeCategoryColors, syncBudgetCategories } from "./state/categories";
 import { defaultState, nextTopBudgetOrder, rolloverDueBudgets, sortedBudgetsList } from "./state/budgets";
@@ -41,6 +41,9 @@ import { sumMoney } from "./utils/money";
 import { fmt, setActiveCurrency } from "./utils/format";
 import { isTypingTarget, mergeSidebarOrder, moveId, uid } from "./utils/misc";
 import { usePersistedPref } from "./hooks/usePersistedPref";
+import { useToday } from "./hooks/useToday";
+import { LogoAccent, SidebarCorner, SidebarShelf, TitleAccent } from "./components/common/SeasonalAccents";
+import { activeAccents, normalizeDynamicPrefs, taxCountdown } from "./utils/seasonal";
 import { navShortcutKey, navShortcutTarget, visibleNavIds } from "./utils/navigation";
 
 // How long the saver waits to group a burst of changes into a single write.
@@ -272,6 +275,15 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
       return defaults;
     }
   });
+  // Dynamic Elements: separate on/off switches for the holiday accents and the Tax Day countdown. Both start on.
+  const [dynamicPrefs, setDynamicPrefs] = useState(() => {
+    try {
+      const raw = localStorage.getItem(DYNAMIC_KEY);
+      return normalizeDynamicPrefs(raw ? JSON.parse(raw) : null);
+    } catch (e) {
+      return normalizeDynamicPrefs(null);
+    }
+  });
   // Lets the global shortcut handler focus the transactions search box even
   // when it isn't mounted yet (e.g. Cmd+F pressed from the Dashboard) - the
   // handler flips this flag and switches views, and the effect below focuses
@@ -291,6 +303,16 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
   usePersistedPref(WIDGETS_KEY, dashboardWidgets);
   usePersistedPref(SIDEBAR_KEY, sidebarPrefs);
   usePersistedPref(STATUS_KEY, statusPrefs);
+  usePersistedPref(DYNAMIC_KEY, dynamicPrefs);
+
+  // What the date calls for. `today` only changes at midnight, so these recompute once a day (or when a switch
+  // flips), not on every render. The Tax Day countdown is about the US filing deadline, so it only shows for USD.
+  const today = useToday();
+  const accents = useMemo(() => (dynamicPrefs.holidayAccents ? activeAccents(today) : null), [dynamicPrefs.holidayAccents, today]);
+  const taxInfo = useMemo(
+    () => (dynamicPrefs.taxCountdown && (state?.currency || "USD") === "USD" ? taxCountdown(today) : null),
+    [dynamicPrefs.taxCountdown, state?.currency, today],
+  );
 
   const toggleWidget = (id) => {
     setDashboardWidgets((w) => ({ ...w, [id]: !w[id] }));
@@ -895,7 +917,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
     // The bill's category may belong to a previous budget cycle; file the transaction under
     // the same-named category of the budget that's active today, else leave it uncategorized.
     const activeBudgetId = state.plans.find((b) => b.active)?.id;
-    setTxModal({ type: bill.type, date: dateKey, description: bill.name, amount: bill.amount, accountId: bill.accountId, categoryId: resolveBillCategoryId(bill, state.categories, activeBudgetId) });
+    setTxModal({ type: bill.type, date: dateKey, description: bill.name, amount: bill.amount > 0 ? bill.amount : "", accountId: bill.accountId, categoryId: resolveBillCategoryId(bill, state.categories, activeBudgetId) });
   };
 
   /* ---------------------------------- plan: goals ---------------------------------- */
@@ -1214,8 +1236,9 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
       <div className={`app-shell${popoutView ? " app-shell-popout" : ""}`}>
         {!popoutView && (
           <aside className="sidebar">
+            {accents?.corner && <SidebarCorner name={accents.corner} />}
             <div className="brand">
-              <div className="brand-mark">$</div>
+              <div className="brand-mark">${accents?.logo && <LogoAccent name={accents.logo} />}</div>
               <div className="brand-text">
                 <div className="brand-name">AMBLE</div>
                 <div className="brand-sub">personal finance</div>
@@ -1253,6 +1276,9 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
                     }}
                   >
                     <item.icon size={18} /> <span>{item.label}</span>
+                    {item.id === "taxes" && taxInfo && (
+                      <span className="nav-tax-badge" title={taxInfo.label} aria-label={taxInfo.label}>{taxInfo.badge}</span>
+                    )}
                     {openPopoutViews.includes(item.id) && (
                       <span className="nav-popout-dot" title="Popped out in its own window" aria-label="Popped out in its own window" />
                     )}
@@ -1262,6 +1288,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
               })}
             </nav>
             <div className="sidebar-footer">
+              {accents && <SidebarShelf items={accents.shelf} />}
               <div>
                 <div className="nw-label">{footerMetric.label}</div>
                 <div className="nw-value">{fmt(footerMetric.value)}</div>
@@ -1273,7 +1300,12 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
 
         <main className="main">
           <header className="topbar">
-            <h1 className="view-title">{VIEW_TITLES[effectiveView]}</h1>
+            <div className="topbar-title">
+              <h1 className="view-title">{VIEW_TITLES[effectiveView]}{accents?.title && <TitleAccent name={accents.title} />}</h1>
+              {effectiveView === "taxes" && taxInfo && (
+                <span className="tax-countdown-pill"><CalendarClock size={14} aria-hidden="true" /> {taxInfo.label}</span>
+              )}
+            </div>
             <div className="topbar-actions">
               {effectiveView === "dashboard" && (
                 <button className="btn btn-ghost" onClick={() => setWidgetModalOpen(true)}><Sliders size={16} /> Customize</button>
@@ -1331,6 +1363,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
             <Suspense fallback={<div style={{ padding: 24 }}><Loader2 className="spin" size={18} /></div>}>
             {effectiveView === "dashboard" && (
               <Dashboard
+                cardAccent={accents?.card ?? null}
                 accounts={state.accounts}
                 categories={state.categories}
                 transactions={state.transactions}
@@ -1437,6 +1470,8 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
                 onReorderSidebarSection={reorderSidebarSection}
                 onChangeSidebarFooterMetric={(footerMetric) => setSidebarPrefs((prefs) => ({ ...prefs, footerMetric }))}
                 shortcutTabs={shortcutTabs}
+                dynamicPrefs={dynamicPrefs}
+                onChangeDynamicPref={(key, value) => setDynamicPrefs((prefs) => ({ ...prefs, [key]: value }))}
               />
             )}
             </Suspense>

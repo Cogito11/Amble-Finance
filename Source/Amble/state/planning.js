@@ -39,6 +39,10 @@ export const FREQUENCY_OPTIONS = [
   { value: "semiannually", label: "Semi-annually" },
   { value: "yearly", label: "Yearly" },
 ];
+// A bill saved without an amount is stored as 0. The Plan tab shows "-" for it instead of $0.00, and every total
+// that adds bills up just counts it as nothing.
+export const hasBillAmount = (bill) => Number(bill?.amount) > 0;
+
 export const FREQUENCY_LABELS = Object.fromEntries(FREQUENCY_OPTIONS.map((f) => [f.value, f.label]));
 
 /* ---------------------------------- date helpers ---------------------------------- */

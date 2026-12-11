@@ -161,6 +161,12 @@ describe("categories, budgets, bills, goals", () => {
     expect(r.report.quarantined.length).toBeGreaterThanOrEqual(3); // the 5, the null, the non-list
   });
 
+  it("bills: a bill saved without an amount (stored as 0) is kept as it is", () => {
+    const r = run((s) => { s.bills[0].amount = 0; });
+    expect(r.state.bills).toHaveLength(1);
+    expect(r.state.bills[0].amount).toBe(0);
+  });
+
   it("bills: a bill with no id is repaired (it used to be silently dropped); no due date is set aside", () => {
     const r = run((s) => {
       delete s.bills[0].id;

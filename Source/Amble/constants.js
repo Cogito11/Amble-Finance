@@ -246,3 +246,6 @@ export const WIDGETS_KEY = "amble-dashboard-widgets-v1";
 export const SIDEBAR_KEY = "amble-sidebar-prefs-v1";
 
 export const STATUS_KEY = "amble-status-prefs-v1";
+
+// Dynamic Elements: the on/off switches for holiday accents and the Tax Day countdown.
+export const DYNAMIC_KEY = "amble-dynamic-elements-v1";

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, ChevronLeft, ChevronRight, Check, Repeat } from "lucide-react";
-import { buildYearGrid, FREQUENCY_LABELS, yearCellState } from "../../state/planning";
+import { buildYearGrid, FREQUENCY_LABELS, hasBillAmount, yearCellState } from "../../state/planning";
 import { fmt, fmtDate } from "../../utils/format";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -123,7 +123,7 @@ export function BillYearGrid({ bills, year, today, onYearChange, onMarkPaid, onU
           )}
         </button>
       </td>
-      <td className={`bg-amt ${row.bill.type === "income" ? "tone-teal" : ""}`}>{fmt(row.bill.amount)}</td>
+      <td className={`bg-amt ${row.bill.type === "income" ? "tone-teal" : ""}`}>{hasBillAmount(row.bill) ? fmt(row.bill.amount) : "-"}</td>
       {MONTHS.map((_, m) => renderCell(row, m))}
     </tr>
   );

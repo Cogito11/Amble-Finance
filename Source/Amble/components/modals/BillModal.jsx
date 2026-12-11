@@ -43,7 +43,7 @@ export function BillModal({
 
   const [name, setName] = useState(initial.name || "");
   const [type, setType] = useState(initial.type || "expense");
-  const [amount, setAmount] = useState(initial.amount ?? "");
+  const [amount, setAmount] = useState(initial.amount > 0 ? initial.amount : "");
   const openAccounts = accounts.filter((a) => !a.closed);
   const [accountId, setAccountId] = useState(initial.accountId || openAccounts[0]?.id || accounts[0]?.id || "");
   const [categoryId, setCategoryId] = useState(initial.categoryId || "");
@@ -256,8 +256,8 @@ export function BillModal({
         </div>
         <div className="form-row">
           <div className="form-group">
-            <label>Amount</label>
-            <input type="number" min="0" step="0.01" placeholder="0.00" className="input mono" value={amount} onChange={(e) => setAmount(e.target.value)} onWheel={blurOnWheel} />
+            <label>Amount <span className="muted">(optional)</span></label>
+            <input type="number" min="0" step="0.01" placeholder="Optional" className="input mono" value={amount} onChange={(e) => setAmount(e.target.value)} onWheel={blurOnWheel} />
           </div>
           <div className="form-group">
             <label>{wasRecurring ? "Due date · this occurrence" : recurring ? "Starting due date" : "Due date"}</label>

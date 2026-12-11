@@ -5,6 +5,7 @@ import { BillYearGrid } from "../Amble/components/views/BillYearGrid";
 import { PlanView } from "../Amble/components/views/PlanView";
 import { buildYearGrid, generateBillOccurrences, yearCellState } from "../Amble/state/planning";
 import { seededRandom } from "./helpers";
+import { todayStr } from "../Amble/utils/dates";
 
 const TODAY = "2026-12-07";
 let n = 0;
@@ -267,6 +268,32 @@ describe("<BillYearGrid/>", () => {
     const { r } = mountGrid([pay]);
     expect(JSON.stringify(r.toJSON())).toContain("Income");
     expect(cellFor(r, "Paycheck, Dec 2026").props["aria-label"]).toContain("received");
+  });
+});
+
+describe("bills saved without an amount", () => {
+  it("show a dash in the Year view instead of $0.00, next to bills that do have one", () => {
+    const { r } = mountGrid([bill({ name: "Water", amount: 0 }), bill({ name: "Rent", amount: 1200 })]);
+    const amounts = r.root.findAll((x) => x.type === "td" && String(x.props.className || "").includes("bg-amt")).map(textOf);
+    expect(amounts).toContain("-");
+    expect(amounts.some((t) => t.includes("1,200"))).toBe(true);
+    expect(amounts.some((t) => t.includes("0.00") && !t.includes("1,200"))).toBe(false);
+  });
+
+  it("show a dash in the Plan tab's bill list too, and the real amount once a transaction is linked", () => {
+    const noop2 = () => {};
+    const day = todayStr();
+    const props = { goals: [], accounts: [{ id: "a", name: "Checking", type: "checking", startingBalance: 0 }], categories: [], transactions: [{ id: "t1", type: "expense", amount: 42.5, date: day, description: "Water", accountId: "a" }], balances: {}, activeBudgetId: null,
+      onAddBill: noop2, onEditBill: noop2, onAddGoal: noop2, onEditGoal: noop2, onAddContribution: noop2, onMarkPaid: noop2, onUnmarkPaid: noop2, onAssignTransaction: noop2, onLinkTransaction: noop2 };
+    const water = bill({ name: "Water", amount: 0, recurring: false, dueDate: day });
+    let r;
+    act(() => { r = TestRenderer.create(<PlanView {...props} bills={[water]} />); });
+    const amountTexts = () => r.root.findAll((x) => x.type !== undefined && typeof x.type === "string" && String(x.props.className || "").split(" ").includes("amount")).map(textOf);
+    expect(amountTexts().length).toBeGreaterThan(0);
+    expect(amountTexts().every((t) => t === "-")).toBe(true);
+    // paid: linked to a real transaction, so its amount is shown
+    act(() => { r.update(<PlanView {...props} bills={[{ ...water, completions: { [day]: "t1" } }]} />); });
+    expect(amountTexts().some((t) => t.includes("42.50"))).toBe(true);
   });
 });
 

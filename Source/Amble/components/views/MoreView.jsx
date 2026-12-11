@@ -299,6 +299,12 @@ function PatchNoteText({ text }) {
   );
 }
 
+// The switches in Settings > Dynamic Elements. `key` matches the saved preference (see normalizeDynamicPrefs).
+const DYNAMIC_ROWS = [
+  { key: "holidayAccents", label: "Holiday Accents", description: "Small seasonal touches on the logo, sidebar and Net worth card, like a Santa hat in December." },
+  { key: "taxCountdown", label: "Tax Day Countdown", description: "Days left until Tax Day, shown on the Taxes tab from mid-March to April 15. Only for US dollar accounts." },
+];
+
 export function MoreView({
   onExportJSON, onImportJSON, onExportCSV, transactionCount, themeMode, onChangeThemeMode,
   currency, onChangeCurrency, accountCount, budgetCount, categoryCount, onRefreshCategoryColors,
@@ -310,6 +316,7 @@ export function MoreView({
   sidebarSections = [], sidebarVisible = {}, sidebarFooterMetric = "netWorth", sidebarShowNumbers = false, onChangeSidebarShowNumbers,
   onToggleSidebarSection, onReorderSidebarSection, onChangeSidebarFooterMetric,
   shortcutTabs = [],
+  dynamicPrefs = { holidayAccents: true, taxCountdown: true }, onChangeDynamicPref,
 }) {
   const [tab, setTab] = useState("settings");
   const fileInputRef = useRef(null);
@@ -405,6 +412,38 @@ export function MoreView({
               {" "}{colorRefreshState === "done" ? "Refreshed" : "Refresh"}
             </button>
           </div>
+        </div>
+      )}
+
+      {tab === "settings" && (
+        <div className="card">
+          <div className="card-title">Dynamic Elements</div>
+          <p className="settings-desc">Small touches that change with the date. Each one can be turned off on its own.</p>
+          {DYNAMIC_ROWS.map((row, index) => (
+            <div
+              key={row.key}
+              className="settings-row"
+              style={index === DYNAMIC_ROWS.length - 1 ? { borderBottom: "none", paddingBottom: 0, marginBottom: 0 } : undefined}
+            >
+              <div>
+                <div className="settings-row-label">{row.label}</div>
+                <div className="settings-desc">{row.description}</div>
+              </div>
+              <div className="seg theme-mode-seg" role="group" aria-label={row.label}>
+                {[[true, "On"], [false, "Off"]].map(([value, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={`seg-btn ${dynamicPrefs[row.key] === value ? "active" : ""}`}
+                    aria-pressed={dynamicPrefs[row.key] === value}
+                    onClick={() => onChangeDynamicPref && onChangeDynamicPref(row.key, value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
