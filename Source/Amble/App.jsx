@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
-  Plus, Loader2, MoreHorizontal, Sliders, ExternalLink, ArrowLeft, CalendarClock
+  Plus, Loader2, MoreHorizontal, Sliders, ExternalLink, ArrowLeft, CalendarClock, Eye, EyeOff
 } from "lucide-react";
 import { ConfirmDialog } from "./components/common/ConfirmDialog";
 import { ShortcutsModal } from "./components/common/Shortcuts";
@@ -23,7 +23,7 @@ import { Dashboard } from "./components/views/Dashboard";
 import { BudgetsView } from "./components/views/BudgetsView";
 import { TransactionsView } from "./components/views/TransactionsView";
 import { PlanView } from "./components/views/PlanView";
-import { DYNAMIC_KEY, NAV_ITEMS, SIDEBAR_KEY, STATUS_KEY, STATUS_SECTIONS, STORAGE_KEY, THEME_KEY, VIEW_TITLES, WIDGETS_KEY, defaultStatusPrefs, defaultWidgetPrefs } from "./constants";
+import { DYNAMIC_KEY, HIDE_AMOUNTS_KEY, NAV_ITEMS, SIDEBAR_KEY, STATUS_KEY, STATUS_SECTIONS, STORAGE_KEY, THEME_KEY, VIEW_TITLES, WIDGETS_KEY, defaultStatusPrefs, defaultWidgetPrefs } from "./constants";
 import { computeBalances, nextTopAccountOrder, sortedAccountsList } from "./state/accounts";
 import { clearRemovedCategoryRefs, recolorCategoryAndChildren, refreshCategoryColors as redistributeCategoryColors, syncBudgetCategories } from "./state/categories";
 import { defaultState, nextTopBudgetOrder, rolloverDueBudgets, sortedBudgetsList } from "./state/budgets";
@@ -38,7 +38,7 @@ import { downloadTextFile } from "./state/recovery";
 import { BACKUP_APP_ID, BACKUP_VERSION, describeReport, parseBackupText } from "./state/validate";
 import { currentMonthKey, todayStr } from "./utils/dates";
 import { sumMoney } from "./utils/money";
-import { fmt, setActiveCurrency } from "./utils/format";
+import { fmt, setActiveCurrency, setAmountsHidden } from "./utils/format";
 import { isTypingTarget, mergeSidebarOrder, moveId, uid } from "./utils/misc";
 import { usePersistedPref } from "./hooks/usePersistedPref";
 import { useToday } from "./hooks/useToday";
@@ -284,6 +284,11 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
       return normalizeDynamicPrefs(null);
     }
   });
+  // Hide amounts: every money amount shows # in place of its digits. Remembered between launches, so the Settings
+  // switch doubles as "start hidden"; the eye button in the top bar flips the same switch.
+  const [hideAmounts, setHideAmounts] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(HIDE_AMOUNTS_KEY)) === true; } catch (e) { return false; }
+  });
   // Lets the global shortcut handler focus the transactions search box even
   // when it isn't mounted yet (e.g. Cmd+F pressed from the Dashboard) - the
   // handler flips this flag and switches views, and the effect below focuses
@@ -304,6 +309,17 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
   usePersistedPref(SIDEBAR_KEY, sidebarPrefs);
   usePersistedPref(STATUS_KEY, statusPrefs);
   usePersistedPref(DYNAMIC_KEY, dynamicPrefs);
+  usePersistedPref(HIDE_AMOUNTS_KEY, hideAmounts);
+  // Another Amble window (a popped-out tab) flipping the switch changes the saved value; follow it so every window agrees.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+    const onStorage = (event) => {
+      if (event.key !== HIDE_AMOUNTS_KEY) return;
+      try { setHideAmounts(JSON.parse(event.newValue) === true); } catch (e) { /* ignore a damaged value */ }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener?.("storage", onStorage);
+  }, []);
 
   // What the date calls for. `today` only changes at midnight, so these recompute once a day (or when a switch
   // flips), not on every render.
@@ -607,6 +623,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
   // Every fmt() call in the tree (including deep child components) reads this
   // module-level variable, so it must be refreshed before anything below renders.
   setActiveCurrency(state.currency);
+  setAmountsHidden(hideAmounts);
 
   const saveTransaction = (t) => {
     // The form already validates, but nothing should ever be able to persist a transaction with
@@ -1307,6 +1324,15 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
               )}
             </div>
             <div className="topbar-actions">
+              <button
+                className={`icon-btn hide-amounts-btn${hideAmounts ? " is-on" : ""}`}
+                onClick={() => setHideAmounts((hidden) => !hidden)}
+                aria-pressed={hideAmounts}
+                aria-label="Hide amounts"
+                title={hideAmounts ? "Amounts are hidden - click to show them" : "Hide amounts (replace the digits with #)"}
+              >
+                {hideAmounts ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
               {effectiveView === "dashboard" && (
                 <button className="btn btn-ghost" onClick={() => setWidgetModalOpen(true)}><Sliders size={16} /> Customize</button>
               )}
@@ -1471,6 +1497,8 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
                 onChangeSidebarFooterMetric={(footerMetric) => setSidebarPrefs((prefs) => ({ ...prefs, footerMetric }))}
                 shortcutTabs={shortcutTabs}
                 dynamicPrefs={dynamicPrefs}
+                hideAmounts={hideAmounts}
+                onChangeHideAmounts={setHideAmounts}
                 onChangeDynamicPref={(key, value) => setDynamicPrefs((prefs) => ({ ...prefs, [key]: value }))}
               />
             )}

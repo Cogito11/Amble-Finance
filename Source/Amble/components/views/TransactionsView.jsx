@@ -3,7 +3,7 @@ import {
   Receipt, Trash2, ArrowRightLeft, Search, ListFilter, X, AlertCircle
 } from "lucide-react";
 import { EmptyState } from "../common/EmptyState";
-import { fmt, fmtDate } from "../../utils/format";
+import { areAmountsHidden, fmt, fmtDate } from "../../utils/format";
 import { isValidDateStr } from "../../utils/dates";
 
 const SEARCH_DEBOUNCE_MS = 200;
@@ -73,7 +73,8 @@ const DEFAULT_FILTERS = {
 
 // A single transaction row, memoized so scrolling/loading/unloading doesn't
 // force a re-render of rows that aren't actually changing.
-const TransactionRow = React.memo(function TransactionRow({ t, categoryMap, accountMap, onEdit, onDelete }) {
+// `hidden` (the Hide amounts setting) is not read inside the row; it is a prop only so a memoised row redraws when it changes.
+const TransactionRow = React.memo(function TransactionRow({ t, categoryMap, accountMap, onEdit, onDelete, hidden }) { // eslint-disable-line no-unused-vars
   const category = categoryMap.get(t.categoryId);
   const accountName = accountMap.get(t.accountId)?.name || "—";
   const toAccountName = accountMap.get(t.toAccountId)?.name || "—";
@@ -548,6 +549,7 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
                       accountMap={accountMap}
                       onEdit={handleEdit}
                       onDelete={handleDelete}
+                      hidden={areAmountsHidden()}
                     />
                   ))}
                   <SpacerRow height={bottomSpacerHeight} />

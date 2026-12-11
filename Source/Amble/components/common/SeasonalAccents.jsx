@@ -49,6 +49,8 @@ export function LogoAccent({ name }) {
 // left/right/top are measured from the sidebar's edges (it is 232px wide).
 // Leaves drifting down: [art, left, top, size, tilt in degrees].
 const FALLING_LEAVES = [["mapleLeaf", 178, 7, 14, -28], ["mapleGold", 201, 3, 11, 34], ["mapleRed", 216, 14, 13, 58], ["mapleGold", 190, 33, 10, -12], ["mapleLeaf", 208, 40, 15, 22]];
+// Stars scattered the same way: [art, left, top, size, tilt in degrees].
+const STARS = [["starRed", 176, 8, 12, -15], ["starBlue", 196, 4, 10, 20], ["starWhite", 213, 9, 13, 10], ["starWhite", 186, 30, 10, 25], ["starRed", 204, 34, 14, -10], ["starBlue", 222, 29, 9, 15], ["starBlue", 180, 54, 9, -20], ["starRed", 199, 58, 10, 12], ["starWhite", 218, 51, 11, -8]];
 const SNOW = [[176, 8, 10, 0.9], [198, 14, 8, 0.7], [214, 5, 11, 0.95], [186, 30, 8, 0.6], [206, 36, 12, 0.85], [223, 24, 8, 0.65], [180, 54, 8, 0.55], [200, 60, 10, 0.75], [220, 52, 9, 0.8]];
 
 export function SidebarCorner({ name }) {
@@ -61,8 +63,8 @@ export function SidebarCorner({ name }) {
       return <Fx art="clover" w={36} style={{ left: 182, top: 6, ...rotate(10) }} />;
     case "fallingLeaves":
       return FALLING_LEAVES.map(([art, left, top, size, tilt]) => <Fx key={`${left}-${top}`} art={art} w={size} style={{ left, top, ...rotate(tilt) }} />);
-    case "bunting":
-      return <Fx art="bunting" w={84} style={{ right: 0, top: 0 }} />;
+    case "stars":
+      return STARS.map(([art, left, top, size, tilt]) => <Fx key={`${left}-${top}`} art={art} w={size} style={{ left, top, ...rotate(tilt) }} />);
     case "lanterns":
       return (
         <>

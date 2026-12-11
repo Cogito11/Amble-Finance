@@ -131,7 +131,7 @@ const EVENTS = [
     id: "fourthOfJuly",
     peak: (y) => d(y, 7, 4),
     window: (y) => [d(y, 6, 29), d(y, 7, 5)],
-    logo: "starPin", corner: "bunting", shelf: () => ({ art: "starBanner" }),
+    logo: "starPin", corner: "stars", shelf: () => ({ art: "starBanner" }),
   },
   {
     id: "autumn",

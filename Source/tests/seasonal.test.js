@@ -111,7 +111,7 @@ describe("holiday windows", () => {
 
   it("runs the Fourth of July Jun 29-Jul 5 with the banner in the corner", () => {
     expect(live(2027, 6, 28)).toEqual([]);
-    expect(on(2027, 6, 29)).toMatchObject({ logo: "starPin", corner: "bunting", shelf: [{ art: "starBanner" }] });
+    expect(on(2027, 6, 29)).toMatchObject({ logo: "starPin", corner: "stars", shelf: [{ art: "starBanner" }] });
     expect(live(2027, 7, 5)).toEqual(["fourthOfJuly"]);
     expect(live(2027, 7, 6)).toEqual([]);
   });

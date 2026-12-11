@@ -225,10 +225,15 @@ function starBanner({ w, h, A, C, B, ts, cols }) {
 }
 const RED = ['#e04848', '#e04848'], BLUE = ['#2b6fd6', '#2b6fd6'], WHITE = ['#ffffff', '#2b6fd6'];
 
-// Swagged across the sidebar's top-right corner (the string runs from the top edge to the right edge).
-ART.bunting = starBanner({ w: 84, h: 58, A: [0, 0], C: [30, 52], B: [84, 36], ts: [0.13, 0.31, 0.5, 0.69, 0.87], cols: [RED, WHITE, BLUE, RED, WHITE] });
-// Strung from edge to edge across the bottom of the sidebar: a shallower sag, more stars, and the colours in a different order.
+// Strung from edge to edge across the bottom of the sidebar.
 ART.bottomBunting = starBanner({ w: 232, h: 40, A: [0, 2], C: [116, 30], B: [232, 2], ts: [0.08, 0.22, 0.36, 0.5, 0.64, 0.78, 0.92], cols: [BLUE, RED, WHITE, BLUE, RED, WHITE, BLUE] });
+
+// Single stars scattered in the sidebar's top-right corner, like the snowflakes at Christmas.
+const starShape = 'M10 1 L12.6 7 L19 7.6 L14.2 11.9 L15.6 18.2 L10 14.9 L4.4 18.2 L5.8 11.9 L1 7.6 L7.4 7 Z';
+const looseStar = ([fill, outline]) => `<path d="${starShape}" fill="${fill}" stroke="${outline}" stroke-width="1.4" stroke-linejoin="round"/>`;
+def('starRed', 20, 20, looseStar(RED));
+def('starBlue', 20, 20, looseStar(BLUE));
+def('starWhite', 20, 20, looseStar(WHITE));
 
 // A small star pin for the logo's corner.
 def('starPin', 20, 20, `<path d="M10 1 L12.6 7 L19 7.6 L14.2 11.9 L15.6 18.2 L10 14.9 L4.4 18.2 L5.8 11.9 L1 7.6 L7.4 7 Z" fill="#e04848" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/><path d="M10 4.6 L11.4 8 L8.2 9.4" fill="none" stroke="#f58a8a" stroke-width="1" stroke-linecap="round" opacity=".8"/>`);

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { rankLinkCandidates } from "../../state/planning";
-import { fmt, fmtDate } from "../../utils/format";
+import { fmt, fmtDate, fmtPlain } from "../../utils/format";
 
 const SUGGESTION_COUNT = 6;
 const PAGE_SIZE = 50;
@@ -39,7 +39,7 @@ export function TransactionLinkPanel({ bill, dateKey, transactions, bills, accou
   useEffect(() => { if (expanded && searchRef.current) searchRef.current.focus(); }, [expanded]);
 
   // The searchable text of each transaction is only built once the person starts searching.
-  const haystacks = useMemo(() => (query.trim() ? ranked.all.map(({ t }) => `${t.description || ""} ${accountName(t.accountId)} ${t.type} ${t.date} ${fmtDate(t.date)} ${Number(t.amount).toFixed(2)} ${fmt(t.amount)}`.toLowerCase()) : null), [ranked, query, accountName]);
+  const haystacks = useMemo(() => (query.trim() ? ranked.all.map(({ t }) => `${t.description || ""} ${accountName(t.accountId)} ${t.type} ${t.date} ${fmtDate(t.date)} ${Number(t.amount).toFixed(2)} ${fmtPlain(t.amount)}`.toLowerCase()) : null), [ranked, query, accountName]);
   const matches = useMemo(() => {
     if (!haystacks) return ranked.all;
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
