@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { areAmountsHidden, fmt, fmtCompactMoney, fmtPlain, maskDigits, setActiveCurrency, setAmountsHidden } from "../Amble/utils/format";
+import { areAmountsHidden, fmt, fmtCompactMoney, fmtPlain, maskAmount, setActiveCurrency, setAmountsHidden } from "../Amble/utils/format";
 
 afterEach(() => {
   setAmountsHidden(false);
@@ -13,27 +13,35 @@ describe("Hide amounts", () => {
     expect(fmtCompactMoney(1500)).toBe("$1.5k");
   });
 
-  it("replaces every digit with # and keeps the shape of the amount", () => {
+  it("replaces the number with ###.## whatever its size, so the length gives nothing away", () => {
     setAmountsHidden(true);
     expect(areAmountsHidden()).toBe(true);
-    expect(fmt(29310)).toBe("$##,###.##");
-    expect(fmt(5)).toBe("$#.##");
-    expect(fmt(1234567.89)).toBe("$#,###,###.##");
+    for (const n of [0, 5, 29310, 1234567.89, 1e9]) expect(fmt(n)).toBe("$###.##");
   });
 
   it("keeps the minus sign and the currency symbol", () => {
     setAmountsHidden(true);
     expect(fmt(-250.5)).toBe("-$###.##");
     setActiveCurrency("EUR");
-    expect(fmt(1200)).toBe("€#,###.##");
+    expect(fmt(1200)).toBe("€###.##");
+    setActiveCurrency("GBP");
+    expect(fmt(-3)).toBe("-£###.##");
+    setActiveCurrency("BRL");
+    expect(fmt(12)).toBe("R$###.##");
+  });
+
+  it("uses ### for currencies that have no decimal places", () => {
+    setAmountsHidden(true);
     setActiveCurrency("JPY");
-    expect(fmt(1200)).toBe("¥#,###");
+    expect(fmt(1200)).toBe("¥###");
+    setActiveCurrency("KRW");
+    expect(fmt(-50000)).toBe("-₩###");
   });
 
   it("hides the short labels on chart axes too", () => {
     setAmountsHidden(true);
-    expect(fmtCompactMoney(1500)).toBe("$#.#k");
-    expect(fmtCompactMoney(-2000)).toBe("-$#k");
+    expect(fmtCompactMoney(1500)).toBe("$###");
+    expect(fmtCompactMoney(-2000)).toBe("-$###");
     expect(fmtCompactMoney(800)).toBe("$###");
   });
 
@@ -60,7 +68,9 @@ describe("Hide amounts", () => {
     expect(fmtPlain(1200)).toBe("$1,200.00");
   });
 
-  it("only changes digits", () => {
-    expect(maskDigits("Mar 5, 2027 · $12.50")).toBe("Mar #, #### · $##.##");
+  it("only replaces the number in an amount", () => {
+    expect(maskAmount("$1,234.50")).toBe("$###.##");
+    expect(maskAmount("-$0.05")).toBe("-$###.##");
+    expect(maskAmount("¥1,200", false)).toBe("¥###");
   });
 });

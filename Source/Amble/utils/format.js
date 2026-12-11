@@ -53,22 +53,25 @@ function currencyFormatter(code) {
   return nf;
 }
 
-// "Hide amounts": while on, every money amount fmt() produces has its digits replaced by # and keeps its shape, so
-// $29,310.00 shows as $##,###.##. Like the currency above, it is set once per render from App so every fmt() call
-// in the tree sees it. Only money is masked: dates, counts and percentages are left alone, and so are the boxes
-// you type amounts into.
+// "Hide amounts": while on, the number in every money amount fmt() produces is replaced by ###.## whatever its size,
+// so $29,310.00 and $5.00 both show as $###.## and the length gives nothing away. The currency symbol and minus sign
+// stay. Like the currency above, it is set once per render from App so every fmt() call in the tree sees it. Only
+// money is masked: dates, counts and percentages are left alone, and so are the boxes you type amounts into.
 let AMOUNTS_HIDDEN = false;
 export function setAmountsHidden(hidden) {
   AMOUNTS_HIDDEN = hidden === true;
 }
 export const areAmountsHidden = () => AMOUNTS_HIDDEN;
-export const maskDigits = (text) => String(text).replace(/\d/g, "#");
+const MASK = "###.##";
+const MASK_NO_DECIMALS = "###"; // yen and won have no decimal places
+// Swaps the number in a formatted amount ("$1,234.50", "-€99.00", "¥1,200") for the mask.
+export const maskAmount = (text, decimals = true) => String(text).replace(/\d[\d,]*(\.\d+)?/, decimals ? MASK : MASK_NO_DECIMALS);
 
 // The amount exactly as it is, whatever the hide setting says. For things that are never shown on screen, like the
 // text the transaction picker searches through, so searching for an amount still works while amounts are hidden.
 export const fmtPlain = (n) => currencyFormatter(ACTIVE_CURRENCY).format(Number(n) || 0);
 
-export const fmt = (n) => (AMOUNTS_HIDDEN ? maskDigits(fmtPlain(n)) : fmtPlain(n));
+export const fmt = (n) => (AMOUNTS_HIDDEN ? maskAmount(fmtPlain(n), !ZERO_DECIMAL_CURRENCIES.has(ACTIVE_CURRENCY)) : fmtPlain(n));
 
 // The symbol of the active currency ("$", "€"...), for places that build their own short labels (chart axes).
 export const currencySymbol = () => (CURRENCIES.find((c) => c.code === ACTIVE_CURRENCY) || CURRENCIES[0]).symbol;
@@ -77,8 +80,8 @@ export const currencySymbol = () => (CURRENCIES.find((c) => c.code === ACTIVE_CU
 export const fmtCompactMoney = (v) => {
   const abs = Math.abs(v);
   const body = abs >= 1000 ? `${(abs / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(Math.round(abs));
-  const label = `${v < 0 ? "-" : ""}${currencySymbol()}${body}`;
-  return AMOUNTS_HIDDEN ? maskDigits(label) : label;
+  // Hidden, even the "k" goes: it would say whether the amount is in the thousands.
+  return `${v < 0 ? "-" : ""}${currencySymbol()}${AMOUNTS_HIDDEN ? MASK_NO_DECIMALS : body}`;
 };
 
 // Formats a whole number of months as "Xy Ym" / "X months" for payoff timelines.

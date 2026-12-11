@@ -250,5 +250,5 @@ export const STATUS_KEY = "amble-status-prefs-v1";
 // Dynamic Elements: the on/off switches for holiday accents and the Tax Day countdown.
 export const DYNAMIC_KEY = "amble-dynamic-elements-v1";
 
-// Hide amounts: when on, every money amount is shown with its digits replaced by # (see utils/format.js).
+// Hide amounts: when on, every money amount is shown as ###.## (see utils/format.js).
 export const HIDE_AMOUNTS_KEY = "amble-hide-amounts-v1";

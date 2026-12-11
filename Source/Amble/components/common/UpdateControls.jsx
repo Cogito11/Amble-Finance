@@ -100,11 +100,6 @@ export function AutoUpdateRow() {
           <input type="checkbox" checked={autoCheck} onChange={(e) => setAutoCheck(e.target.checked)} />
           Check for updates automatically
         </label>
-        <span className="about-row-note">
-          {autoCheck
-            ? "Amble looks shortly after it opens and every few hours. It never downloads anything until you choose to."
-            : "Off. Amble only looks when you click Check for update."}
-        </span>
       </span>
     </div>
   );

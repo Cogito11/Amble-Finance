@@ -284,7 +284,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
       return normalizeDynamicPrefs(null);
     }
   });
-  // Hide amounts: every money amount shows # in place of its digits. Remembered between launches, so the Settings
+  // Hide amounts: every money amount shows ###.## in place of its number. Remembered between launches, so the Settings
   // switch doubles as "start hidden"; the eye button in the top bar flips the same switch.
   const [hideAmounts, setHideAmounts] = useState(() => {
     try { return JSON.parse(localStorage.getItem(HIDE_AMOUNTS_KEY)) === true; } catch (e) { return false; }
@@ -1329,7 +1329,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
                 onClick={() => setHideAmounts((hidden) => !hidden)}
                 aria-pressed={hideAmounts}
                 aria-label="Hide amounts"
-                title={hideAmounts ? "Amounts are hidden - click to show them" : "Hide amounts (replace the digits with #)"}
+                title={hideAmounts ? "Amounts are hidden - click to show them" : "Hide amounts (show every amount as ###.##)"}
               >
                 {hideAmounts ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>

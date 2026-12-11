@@ -5,6 +5,7 @@ import { fmt, fmtDate, fmtPlain } from "../../utils/format";
 
 const SUGGESTION_COUNT = 6;
 const PAGE_SIZE = 50;
+const LOAD_AHEAD_PX = 160; // start loading the next batch when the list is this close to its end
 
 // The "Link a transaction" picker for a bill occurrence, shared by the Plan calendar, the Plan lists and the bill
 // window (it replaced a drop-down that offered only the 6 transactions nearest in date).
@@ -25,6 +26,7 @@ export function TransactionLinkPanel({ bill, dateKey, transactions, bills, accou
   const [limit, setLimit] = useState(PAGE_SIZE);
   const searchRef = useRef(null);
   const rootRef = useRef(null);
+  const listRef = useRef(null);
 
   // When it opens lower down the page than the visible area, bring it into view.
   useEffect(() => { if (rootRef.current && rootRef.current.scrollIntoView) rootRef.current.scrollIntoView({ block: "nearest" }); }, []);
@@ -47,6 +49,19 @@ export function TransactionLinkPanel({ bill, dateKey, transactions, bills, accou
   }, [ranked, haystacks, query]);
 
   const shown = expanded ? matches.slice(0, limit) : ranked.suggested.slice(0, SUGGESTION_COUNT);
+
+  // The full list loads in as it is scrolled, 50 at a time, like the Transactions page, instead of ending in a
+  // "Show more" button. If a batch doesn't fill the box (so there is nothing to scroll yet) the next one follows.
+  const hasMore = expanded && matches.length > limit;
+  const loadMore = () => setLimit((n) => n + PAGE_SIZE);
+  const onListScroll = (e) => {
+    const el = e.currentTarget;
+    if (hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < LOAD_AHEAD_PX) loadMore();
+  };
+  useEffect(() => {
+    const el = listRef.current;
+    if (hasMore && el && el.scrollHeight - el.clientHeight < LOAD_AHEAD_PX) setLimit((n) => n + PAGE_SIZE);
+  }, [hasMore, limit, expanded]);
   const moreCount = Math.max(0, ranked.all.length - SUGGESTION_COUNT);
 
   const renderRow = ({ t, exact }) => {
@@ -88,7 +103,7 @@ export function TransactionLinkPanel({ bill, dateKey, transactions, bills, accou
         />
       )}
 
-      <div className={`link-panel-list ${expanded ? "link-panel-list-scroll" : ""}`}>
+      <div ref={listRef} onScroll={onListScroll} className={`link-panel-list ${expanded ? "link-panel-list-scroll" : ""}`}>
         {shown.map(renderRow)}
         {shown.length === 0 && (
           <div className="link-panel-empty muted">
@@ -96,12 +111,6 @@ export function TransactionLinkPanel({ bill, dateKey, transactions, bills, accou
           </div>
         )}
       </div>
-
-      {expanded && matches.length > limit && (
-        <button type="button" className="btn btn-ghost btn-sm link-panel-more" onClick={() => setLimit(limit + PAGE_SIZE)}>
-          Show more ({matches.length - limit} left)
-        </button>
-      )}
 
       <div className="link-panel-foot">
         {!expanded && moreCount > 0 && (

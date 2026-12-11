@@ -18,7 +18,7 @@ const PATCH_NOTES = [
       "Added **Dynamic Elements** to **More** > **Settings**, with separate **On** / **Off** switches for **Holiday Accents** and **Tax Day Countdown**. Both start on.",
       "**Holiday Accents** adds small seasonal touches to the Amble logo, the sidebar and the **Net worth** card around Christmas, Thanksgiving, Halloween, New Year, Lunar New Year, Valentine's Day, St. Patrick's Day, Easter, the Fourth of July and the first week of autumn. They are drawn on top of the existing layout, so nothing moves, and the date is re-checked at midnight so they change over without restarting Amble.",
       "**Tax Day Countdown** shows the days left on the **Taxes** tab and next to the **Taxes** title from March 15 until Tax Day. It follows the real filing deadline, so it moves when April 15 falls on a weekend or a holiday.",
-      "Added **Hide amounts**, an eye button at the top of every page (also under **More** > **Settings**) that replaces the digits in every money amount with **#**, so **$29,310.00** shows as **$##,###.##**. It stays on between launches until you turn it off. The boxes you type amounts into still show real numbers while you edit.",
+      "Added **Hide amounts**, an eye button at the top of every page (also under **More** > **Settings**) that replaces every money amount with **###.##**, so **$29,310.00** and **$4.50** both show as **$###.##** and nobody can guess the size. It stays on between launches until you turn it off. The boxes you type amounts into still show real numbers while you edit.",
       "Bills in the **Plan** tab can now be saved without an amount. They show a **-** instead of $0.00 until a payment is linked to them.",
     ],
   },
@@ -416,7 +416,7 @@ export function MoreView({
           <div className="settings-row">
             <div>
               <div className="settings-row-label">Hide amounts</div>
-              <div className="settings-desc">Replace the digits in every amount with #. The eye button at the top of each page does the same.</div>
+              <div className="settings-desc">Show every amount as ###.## so no one can tell its size. The eye button at the top of each page does the same.</div>
             </div>
             <div className="seg theme-mode-seg" role="group" aria-label="Hide amounts">
               {[[true, "On"], [false, "Off"]].map(([value, label]) => (

@@ -124,16 +124,35 @@ describe("<TransactionLinkPanel/>", () => {
     expect(textOf(r.toJSON())).toContain("No transactions match your search.");
   });
 
-  it("pages a long list, 50 at a time", () => {
+  it("loads a long list in as it is scrolled, 50 at a time, with no Show more button", () => {
     const lots = Array.from({ length: 120 }, (_, i) => tx({ id: `l${i}`, description: `Item ${i}` }));
     const { r } = mountPanel(lots);
     act(() => { buttonWith(r, "Show all").props.onClick(); });
     expect(rows(r)).toHaveLength(50);
-    act(() => { buttonWith(r, "Show more").props.onClick(); });
+    expect(buttonWith(r, "Show more")).toBeUndefined();
+    const list = () => r.root.find((n) => n.type === "div" && String(n.props.className || "").includes("link-panel-list"));
+    const scrollTo = (scrollTop) => act(() => { list().props.onScroll({ currentTarget: { scrollHeight: 2000, clientHeight: 280, scrollTop } }); });
+    scrollTo(0); // nowhere near the end: nothing more is loaded
+    expect(rows(r)).toHaveLength(50);
+    scrollTo(1700); // within reach of the end of the loaded rows
     expect(rows(r)).toHaveLength(100);
-    act(() => { buttonWith(r, "Show more").props.onClick(); });
+    scrollTo(1700);
+    expect(rows(r)).toHaveLength(120); // everything is in; there is no more to load
+    scrollTo(1700);
     expect(rows(r)).toHaveLength(120);
     expect(buttonWith(r, "Show more")).toBeUndefined();
+  });
+
+  it("starts the next batch over when the search changes", () => {
+    const lots = Array.from({ length: 120 }, (_, i) => tx({ id: `l${i}`, description: `Item ${i}` }));
+    const { r } = mountPanel(lots);
+    act(() => { buttonWith(r, "Show all").props.onClick(); });
+    const list = () => r.root.find((n) => n.type === "div" && String(n.props.className || "").includes("link-panel-list"));
+    act(() => { list().props.onScroll({ currentTarget: { scrollHeight: 2000, clientHeight: 280, scrollTop: 1700 } }); });
+    expect(rows(r)).toHaveLength(100);
+    const search = r.root.findByProps({ "aria-label": "Search transactions" });
+    act(() => { search.props.onChange({ target: { value: "item" } }); });
+    expect(rows(r)).toHaveLength(50);
   });
 
   it("with no suggestions it opens straight on the full list, and other accounts are labelled", () => {

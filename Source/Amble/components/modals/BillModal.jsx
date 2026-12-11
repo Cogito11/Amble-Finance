@@ -257,7 +257,7 @@ export function BillModal({
         <div className="form-row">
           <div className="form-group">
             <label>Amount <span className="muted">(optional)</span></label>
-            <input type="number" min="0" step="0.01" placeholder="Optional" className="input mono" value={amount} onChange={(e) => setAmount(e.target.value)} onWheel={blurOnWheel} />
+            <input type="number" min="0" step="0.01" placeholder="0.00" className="input mono" value={amount} onChange={(e) => setAmount(e.target.value)} onWheel={blurOnWheel} />
           </div>
           <div className="form-group">
             <label>{wasRecurring ? "Due date · this occurrence" : recurring ? "Starting due date" : "Due date"}</label>

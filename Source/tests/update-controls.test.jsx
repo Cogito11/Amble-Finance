@@ -182,11 +182,11 @@ describe("the automatic-update switch in About", () => {
     expect((await mount(<AutoUpdateRow />)).toJSON()).toBeNull();
   });
 
-  it("starts on, says what it does, and turning it off asks the main process", async () => {
+  it("starts on, has no explanatory text under the checkbox, and turning it off asks the main process", async () => {
     globalThis.ambleUpdater = bridge = fakeBridge(state());
     const r = await mount(<AutoUpdateRow />);
     expect(html(r)).toContain("Check for updates automatically");
-    expect(html(r)).toContain("never downloads anything until you choose to");
+    expect(html(r)).not.toContain("never downloads anything");
     expect(html(r)).toContain("Automatic checks");
     expect(box(r).props.checked).toBe(true);
 
@@ -194,7 +194,7 @@ describe("the automatic-update switch in About", () => {
     await settle();
     expect(bridge.setAutoCheck).toHaveBeenCalledWith(false);
     expect(box(r).props.checked).toBe(false);
-    expect(html(r)).toContain("Amble only looks when you click Check for update");
+    expect(html(r)).not.toContain("Amble only looks when you click Check for update");
 
     await act(async () => { box(r).props.onChange({ target: { checked: true } }); });
     await settle();
