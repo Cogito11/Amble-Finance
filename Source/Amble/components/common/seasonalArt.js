@@ -172,8 +172,8 @@ def('smallHearts', 40, 30, `
   <g transform="translate(28 16) scale(.45)"><path d="M10 17.2 C-2.6 8.6 1.4 -1 7.6 1.2 C9 1.7 9.8 2.8 10 3.8 C10.2 2.8 11 1.7 12.4 1.2 C18.6 -1 22.6 8.6 10 17.2 Z" fill="#e8466a"/></g></g>`);
 
 
-// Presents laid out in a row: red, green, blue. Boxes are kept separate so the pile can grow through December.
-const PRESENTS_BOXES = [`
+// Presents laid out in a row: red, green, blue.
+def('presents', 96, 50, [`
   <g>
     <rect x="3" y="24" width="32" height="25" rx="2.4" fill="#d93a35"/><rect x="3" y="24" width="32" height="6.5" rx="2" fill="#b82a2b"/>
     <rect x="16" y="24" width="6" height="25" fill="#ffffff"/>
@@ -191,7 +191,7 @@ const PRESENTS_BOXES = [`
     <rect x="79.3" y="35" width="4.4" height="14" fill="#f2b84b"/>
     <path d="M81.5 35 C76.6 28.4 71.6 30 73.4 32.8 C74.6 34.6 79.6 35 81.5 35 Z M81.5 35 C86.4 28.4 91.4 30 89.6 32.8 C88.4 34.6 83.4 35 81.5 35 Z" fill="#f2b84b" stroke="#c78b16" stroke-width=".6"/>
     <circle cx="81.5" cy="34.8" r="1.9" fill="#f7cb6c" stroke="#c78b16" stroke-width=".6"/>
-  </g>`];
+  </g>`].join(''));
 
 // cobweb: no hanging thread, the spider sits on the web where a spoke meets a ring
 ART.cobweb = { w: 64, h: 64, svg: () => {
@@ -233,17 +233,19 @@ ART.bunting = { w: 84, h: 58, svg: () => {
 } };
 
 
-/* ---- pieces that vary ---- */
+// Two more colours of the maple leaf, for the leaves drifting down in the sidebar corner.
+def('mapleGold', 20, 20, maple('#e9a02d') + `<path d="M10 4 V18 M10 12 L5 9 M10 12 L15 9" stroke="#b9770f" stroke-width=".9" fill="none" stroke-linecap="round" opacity=".55"/>`);
+def('mapleRed', 20, 20, maple('#c24a2a') + `<path d="M10 4 V18 M10 12 L5 9 M10 12 L15 9" stroke="#8a2d14" stroke-width=".9" fill="none" stroke-linecap="round" opacity=".55"/>`);
 
-// The presents are drawn as one row; the early days of December show fewer of them. Each box is its own group so a
-// shorter row is just the first N of them, with the drawing trimmed to fit.
-const PRESENT_ROW_WIDTH = [38, 69, 96];
-export function presentsArt(count = 3) {
-  const n = Math.min(3, Math.max(1, Math.round(count)));
-  const w = PRESENT_ROW_WIDTH[n - 1];
-  const groups = PRESENTS_BOXES.slice(0, n).join("");
-  return { w, h: 50, svg: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 50" width="100%" height="100%" style="overflow:visible;display:block" aria-hidden="true" focusable="false">${groups}</svg>` };
-}
+// A four-leaf clover: four heart-shaped leaves around the middle (each one is the same leaf turned a quarter), and a stem.
+const cloverLeaf = (turn, fill, vein) => `<g transform="translate(20 19) rotate(${turn})"><path d="M0 0 C-3 -2 -7 -5 -7 -9 C-7 -12 -4.5 -13.5 -2.5 -13 C-1.2 -12.7 0 -11.7 0 -10.5 C0 -11.7 1.2 -12.7 2.5 -13 C4.5 -13.5 7 -12 7 -9 C7 -5 3 -2 0 0 Z" fill="${fill}"/><path d="M0 -1.5 V-10" stroke="${vein}" stroke-width=".9" stroke-linecap="round" opacity=".6"/></g>`;
+def('clover', 40, 54, `
+  <path d="M20 19 C20.5 30 18 38 12.5 47" fill="none" stroke="#23804f" stroke-width="2.2" stroke-linecap="round"/>
+  ${cloverLeaf(0, '#2f9e63', '#1b6a3d')}${cloverLeaf(90, '#3cae71', '#1b6a3d')}${cloverLeaf(180, '#2f9e63', '#1b6a3d')}${cloverLeaf(270, '#3cae71', '#1b6a3d')}
+  <circle cx="20" cy="19" r="1.7" fill="#23804f"/>
+  <path d="M15 6.4 C16.4 5 18.4 4.6 19.4 5.2" fill="none" stroke="#a6e3bf" stroke-width="1.1" stroke-linecap="round" opacity=".8"/>`);
+
+/* ---- pieces that vary ---- */
 
 // The coming year in gold, with two sparkles. `year` is a number from the calendar, never free text.
 export function newYearArt(year) {

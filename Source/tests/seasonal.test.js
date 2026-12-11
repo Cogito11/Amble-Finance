@@ -44,13 +44,8 @@ describe("holiday windows", () => {
     expect(live(2026, 12, 27)).toEqual([]);
   });
 
-  it("grows the pile of presents through December", () => {
-    expect(on(2026, 12, 1).shelf).toEqual([{ art: "presents", count: 1 }]);
-    expect(on(2026, 12, 8).shelf[0].count).toBe(1);
-    expect(on(2026, 12, 9).shelf[0].count).toBe(2);
-    expect(on(2026, 12, 16).shelf[0].count).toBe(2);
-    expect(on(2026, 12, 17).shelf[0].count).toBe(3);
-    expect(on(2026, 12, 26).shelf[0].count).toBe(3);
+  it("shows the whole row of presents for all of December", () => {
+    for (const day of [1, 8, 9, 16, 17, 26]) expect(on(2026, 12, day).shelf).toEqual([{ art: "presents" }]);
   });
 
   it("gives Christmas the santa hat, snow and holly", () => {
@@ -102,7 +97,7 @@ describe("holiday windows", () => {
 
   it("runs St. Patrick's Day Mar 10-17", () => {
     expect(live(2027, 3, 9)).toEqual([]);
-    expect(on(2027, 3, 10)).toMatchObject({ logo: "leprechaunHat", shelf: [{ art: "potOfGold" }] });
+    expect(on(2027, 3, 10)).toMatchObject({ logo: "leprechaunHat", corner: "clover", shelf: [{ art: "potOfGold" }] });
     expect(live(2027, 3, 17)).toEqual(["stPatricks"]);
     expect(live(2027, 3, 18)).toEqual([]);
   });
@@ -123,7 +118,7 @@ describe("holiday windows", () => {
 
   it("marks the first week of autumn Sep 20-26", () => {
     expect(live(2027, 9, 19)).toEqual([]);
-    expect(on(2027, 9, 22)).toMatchObject({ logo: "mapleLeaf", shelf: [{ art: "leaves" }] });
+    expect(on(2027, 9, 22)).toMatchObject({ logo: "mapleLeaf", corner: "fallingLeaves", shelf: [{ art: "leaves" }] });
     expect(live(2027, 9, 27)).toEqual([]);
   });
 

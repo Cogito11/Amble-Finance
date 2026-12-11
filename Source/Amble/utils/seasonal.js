@@ -82,8 +82,7 @@ const EVENTS = [
     peak: (y) => d(y, 12, 25),
     window: (y) => [d(y, 12, 1), d(y, 12, 26)],
     logo: "santaHat", corner: "snow", card: "holly",
-    // The pile of presents grows through the month: one box early on, all three from the 17th.
-    shelf: (day) => ({ art: "presents", count: day.getDate() >= 17 ? 3 : day.getDate() >= 9 ? 2 : 1 }),
+    shelf: () => ({ art: "presents" }),
   },
   {
     id: "thanksgiving",
@@ -120,7 +119,7 @@ const EVENTS = [
     id: "stPatricks",
     peak: (y) => d(y, 3, 17),
     window: (y) => [d(y, 3, 10), d(y, 3, 17)],
-    logo: "leprechaunHat", shelf: () => ({ art: "potOfGold" }),
+    logo: "leprechaunHat", corner: "clover", shelf: () => ({ art: "potOfGold" }),
   },
   {
     id: "easter",
@@ -138,7 +137,7 @@ const EVENTS = [
     id: "autumn",
     peak: (y) => d(y, 9, 22),
     window: (y) => [d(y, 9, 20), d(y, 9, 26)],
-    logo: "mapleLeaf", shelf: () => ({ art: "leaves" }),
+    logo: "mapleLeaf", corner: "fallingLeaves", shelf: () => ({ art: "leaves" }),
   },
 ];
 

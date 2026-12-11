@@ -1,5 +1,5 @@
 import React from "react";
-import { ART, newYearArt, presentsArt } from "./seasonalArt";
+import { ART, newYearArt } from "./seasonalArt";
 
 // Draws the holiday accents chosen by utils/seasonal.js. All of it is decoration: every piece is absolutely
 // positioned over an existing element (so nothing in the layout moves), ignores the mouse, and is hidden from
@@ -47,6 +47,8 @@ export function LogoAccent({ name }) {
 
 /* ------------------------- sidebar, top-right corner ------------------------- */
 // left/right/top are measured from the sidebar's edges (it is 232px wide).
+// Leaves drifting down: [art, left, top, size, tilt in degrees].
+const FALLING_LEAVES = [["mapleLeaf", 178, 7, 14, -28], ["mapleGold", 201, 3, 11, 34], ["mapleRed", 216, 14, 13, 58], ["mapleGold", 190, 33, 10, -12], ["mapleLeaf", 208, 40, 15, 22]];
 const SNOW = [[176, 8, 10, 0.9], [198, 14, 8, 0.7], [214, 5, 11, 0.95], [186, 30, 8, 0.6], [206, 36, 12, 0.85], [223, 24, 8, 0.65], [180, 54, 8, 0.55], [200, 60, 10, 0.75], [220, 52, 9, 0.8]];
 
 export function SidebarCorner({ name }) {
@@ -55,6 +57,10 @@ export function SidebarCorner({ name }) {
       return SNOW.map(([left, top, size, opacity]) => <Fx key={`${left}-${top}`} art="snowflake" w={size} style={{ left, top, opacity }} />);
     case "cobweb":
       return <Fx art="cobweb" w={62} style={{ right: 0, top: 0 }} />;
+    case "clover":
+      return <Fx art="clover" w={36} style={{ left: 182, top: 6, ...rotate(10) }} />;
+    case "fallingLeaves":
+      return FALLING_LEAVES.map(([art, left, top, size, tilt]) => <Fx key={`${left}-${top}`} art={art} w={size} style={{ left, top, ...rotate(tilt) }} />);
     case "bunting":
       return <Fx art="bunting" w={84} style={{ right: 0, top: 0 }} />;
     case "lanterns":
@@ -76,7 +82,7 @@ export function SidebarCorner({ name }) {
 /* ---------------------------- sidebar shelf ---------------------------- */
 // Items stand on the line above the sidebar footer, left to right. `shelf` is the list from activeAccents().
 const SHELF = {
-  presents: (item) => { const art = presentsArt(item.count); return <Fx flow art={art} w={(92 * art.w) / 96} />; },
+  presents: () => <Fx flow art="presents" w={92} />,
   cornucopia: () => <Fx flow art="cornucopia" w={92} />,
   pumpkin: () => <Fx flow art="pumpkin" w={44} style={{ marginLeft: 4 }} />,
   potOfGold: () => <Fx flow art="potOfGold" w={56} style={{ marginLeft: 2 }} />,
@@ -90,12 +96,20 @@ const SHELF = {
       <Fx flow art="confetti" w={80} style={{ marginLeft: 6 }} />
     </>
   ),
-  // Three bursts of different sizes at different heights, floating above the line.
+  // Three bursts of different sizes, raised above the line, each with a dotted arc leading up to it as if it had just
+  // been launched. The arcs are drawn first so the bursts sit on top of them.
   fireworks: () => (
-    <span className="fx-flow fx-fireworks" style={{ width: 100, height: 52 }}>
-      <Fx art="firework" w={26} style={{ left: 6, bottom: 8 }} />
-      <Fx art="firework" w={18} style={{ left: 44, bottom: 22 }} />
-      <Fx art="firework" w={22} style={{ left: 74, bottom: 6 }} />
+    <span className="fx-flow fx-fireworks" style={{ width: 100, height: 60 }}>
+      <svg className="fx-trails" viewBox="0 0 100 60" width="100" height="60" aria-hidden="true" focusable="false">
+        <g fill="none" stroke="#9aa9ba" strokeWidth="1.3" strokeLinecap="round" strokeDasharray="1.5 3.2" opacity=".9">
+          <path d="M8 60 C8 52 12 47 19 43" />
+          <path d="M40 60 C40 46 46 36 53 29" />
+          <path d="M94 60 C94 54 91 49 85 45" />
+        </g>
+      </svg>
+      <Fx art="firework" w={26} style={{ left: 6, bottom: 16 }} />
+      <Fx art="firework" w={18} style={{ left: 44, bottom: 30 }} />
+      <Fx art="firework" w={22} style={{ left: 74, bottom: 14 }} />
     </span>
   ),
 };
