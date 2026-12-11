@@ -15,11 +15,13 @@ const PATCH_NOTES = [
   {
     version: "1.7.8",
     items: [
-      "Added **Dynamic Elements** to **More** > **Settings**, with separate **On** / **Off** switches for **Holiday Accents** and **Tax Day Countdown**. Both start on.",
-      "**Holiday Accents** adds small seasonal touches to the Amble logo, the sidebar and the **Net worth** card around Christmas, Thanksgiving, Halloween, New Year, Lunar New Year, Valentine's Day, St. Patrick's Day, Easter, the Fourth of July and the first week of autumn. They are drawn on top of the existing layout, so nothing moves, and the date is re-checked at midnight so they change over without restarting Amble.",
-      "**Tax Day Countdown** shows the days left on the **Taxes** tab and next to the **Taxes** title from March 15 until Tax Day. It follows the real filing deadline, so it moves when April 15 falls on a weekend or a holiday.",
-      "Added **Hide amounts**, an eye button at the top of every page (also under **More** > **Settings**) that replaces every money amount with **###.##**, so **$29,310.00** and **$4.50** both show as **$###.##** and nobody can guess the size. It stays on between launches until you turn it off. The boxes you type amounts into still show real numbers while you edit.",
-      "Bills in the **Plan** tab can now be saved without an amount. They show a **-** instead of $0.00 until a payment is linked to them.",
+      "Added **Dynamic Elements** to **More** > **Settings**, with separate **On** / **Off** switches for **Holiday Accents** and **Tax Day Countdown**. Both are on by default.",
+      "Implemented **Holiday Accents** that add small seasonal touches to the Amble logo, the sidebar and the **Net worth** card around Christmas, Thanksgiving, Halloween, New Year, Lunar New Year, Valentine's Day, St. Patrick's Day, Easter, the Fourth of July and the first week of autumn.",
+      "A new **Tax Day Countdown** that shows the days left on the until tax day on the **Taxes** tab and next to the **Taxes** title from March 15 until Tax Day. It follows the real filing deadline.",
+      "Added a **Hide amounts** feature, an eye button at the top of every page (also under **More** > **Settings**) that replaces every money amount with **###.##**, so any personal values are hidden. It stays on between launches until you turn it off.",
+      "Bills in the **Plan** tab can now be saved without an amount. They show a **-** instead of $0.00 until a payment is linked to them, then the individual occurance will have an amount.",
+      "Removed the description text below the **Automatically Check for Updates** setting.",
+      "The option to link transactions to bills no longer shows a **show more** button after **show all** is clicked, it now loads in all by default.",
     ],
   },
   {
@@ -448,7 +450,7 @@ export function MoreView({
       {tab === "settings" && (
         <div className="card">
           <div className="card-title">Dynamic Elements</div>
-          <p className="settings-desc">Small touches that change with the date. Each one can be turned off on its own.</p>
+          <p className="settings-desc">Small elements that change with the date. Each one can be turned off on its own.</p>
           {DYNAMIC_ROWS.map((row, index) => (
             <div
               key={row.key}
