@@ -13,6 +13,15 @@ import { SidebarSettingsForm } from "../common/SidebarSettingsForm";
 // Full patch notes history, most recent first. Keep in sync with Patch notes.md.
 const PATCH_NOTES = [
   {
+    version: "1.7.8",
+    items: [
+      "Added **Dynamic Elements** to **More** > **Settings**, with separate **On** / **Off** switches for **Holiday Accents** and **Tax Day Countdown**. Both start on.",
+      "**Holiday Accents** adds small seasonal touches to the Amble logo, the sidebar and the **Net worth** card around Christmas, Thanksgiving, Halloween, New Year, Lunar New Year, Valentine's Day, St. Patrick's Day, Easter, the Fourth of July and the first week of autumn. They are drawn on top of the existing layout, so nothing moves, and the date is re-checked at midnight so they change over without restarting Amble.",
+      "**Tax Day Countdown** shows the days left on the **Taxes** tab and next to the **Taxes** title from March 15 until Tax Day. It follows the real filing deadline, so it moves when April 15 falls on a weekend or a holiday.",
+      "Bills in the **Plan** tab can now be saved without an amount. They show a **-** instead of $0.00 until a payment is linked to them.",
+    ],
+  },
+  {
     version: "1.7.7",
     items: [
       "Added a **Year** view to the **Plan** tab as a new format for bill tracking with one row per bill and one column per month, so a whole year of bills is visible at a glance. Use the **Calendar** / **Year** switch at the top of Plan to change views.",
@@ -302,7 +311,7 @@ function PatchNoteText({ text }) {
 // The switches in Settings > Dynamic Elements. `key` matches the saved preference (see normalizeDynamicPrefs).
 const DYNAMIC_ROWS = [
   { key: "holidayAccents", label: "Holiday Accents", description: "Small seasonal touches on the logo, sidebar and Net worth card, like a Santa hat in December." },
-  { key: "taxCountdown", label: "Tax Day Countdown", description: "Days left until Tax Day, shown on the Taxes tab from mid-March to April 15. Only for US dollar accounts." },
+  { key: "taxCountdown", label: "Tax Day Countdown", description: "Days left until Tax Day, shown on the Taxes tab from mid-March to April 15." },
 ];
 
 export function MoreView({

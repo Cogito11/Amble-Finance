@@ -306,12 +306,12 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
   usePersistedPref(DYNAMIC_KEY, dynamicPrefs);
 
   // What the date calls for. `today` only changes at midnight, so these recompute once a day (or when a switch
-  // flips), not on every render. The Tax Day countdown is about the US filing deadline, so it only shows for USD.
+  // flips), not on every render.
   const today = useToday();
   const accents = useMemo(() => (dynamicPrefs.holidayAccents ? activeAccents(today) : null), [dynamicPrefs.holidayAccents, today]);
   const taxInfo = useMemo(
-    () => (dynamicPrefs.taxCountdown && (state?.currency || "USD") === "USD" ? taxCountdown(today) : null),
-    [dynamicPrefs.taxCountdown, state?.currency, today],
+    () => (dynamicPrefs.taxCountdown ? taxCountdown(today) : null),
+    [dynamicPrefs.taxCountdown, today],
   );
 
   const toggleWidget = (id) => {

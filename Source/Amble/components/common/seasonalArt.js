@@ -239,8 +239,8 @@ def('mapleRed', 20, 20, maple('#c24a2a') + `<path d="M10 4 V18 M10 12 L5 9 M10 1
 
 // A four-leaf clover: four heart-shaped leaves around the middle (each one is the same leaf turned a quarter), and a stem.
 const cloverLeaf = (turn, fill, vein) => `<g transform="translate(20 19) rotate(${turn})"><path d="M0 0 C-3 -2 -7 -5 -7 -9 C-7 -12 -4.5 -13.5 -2.5 -13 C-1.2 -12.7 0 -11.7 0 -10.5 C0 -11.7 1.2 -12.7 2.5 -13 C4.5 -13.5 7 -12 7 -9 C7 -5 3 -2 0 0 Z" fill="${fill}"/><path d="M0 -1.5 V-10" stroke="${vein}" stroke-width=".9" stroke-linecap="round" opacity=".6"/></g>`;
-def('clover', 40, 38, `
-  <path d="M20 19 C20.3 25 19 29 16.5 33" fill="none" stroke="#23804f" stroke-width="2.2" stroke-linecap="round"/>
+def('clover', 40, 44, `
+  <path d="M20 19 C20.4 28 19 35 15 41" fill="none" stroke="#23804f" stroke-width="2.2" stroke-linecap="round"/>
   ${cloverLeaf(0, '#2f9e63', '#1b6a3d')}${cloverLeaf(90, '#3cae71', '#1b6a3d')}${cloverLeaf(180, '#2f9e63', '#1b6a3d')}${cloverLeaf(270, '#3cae71', '#1b6a3d')}
   <circle cx="20" cy="19" r="1.7" fill="#23804f"/>
   <path d="M15 6.4 C16.4 5 18.4 4.6 19.4 5.2" fill="none" stroke="#a6e3bf" stroke-width="1.1" stroke-linecap="round" opacity=".8"/>`);
