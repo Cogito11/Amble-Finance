@@ -35,7 +35,7 @@ const LOGO = {
   bat: { w: 34, left: 12, top: -17, rot: 8 },
   partyHat: { w: 24, left: 14, top: -23, rot: 16 },
   heart: { w: 16, left: 25, top: -8, rot: 14 },
-  firework: { w: 26, left: 20, top: -14 },
+  starPin: { w: 16, left: 25, top: -8, rot: 14 },
   mapleLeaf: { w: 17, left: 22, top: -8, rot: 20 },
 };
 
@@ -96,22 +96,8 @@ const SHELF = {
       <Fx flow art="confetti" w={80} style={{ marginLeft: 6 }} />
     </>
   ),
-  // Three bursts of different sizes, raised above the line, each with a dotted arc leading up to it as if it had just
-  // been launched. The arcs are drawn first so the bursts sit on top of them.
-  fireworks: () => (
-    <span className="fx-flow fx-fireworks" style={{ width: 100, height: 60 }}>
-      <svg className="fx-trails" viewBox="0 0 100 60" width="100" height="60" aria-hidden="true" focusable="false">
-        <g fill="none" stroke="#9aa9ba" strokeWidth="1.3" strokeLinecap="round" strokeDasharray="1.5 3.2" opacity=".9">
-          <path d="M8 60 C8 52 12 47 19 43" />
-          <path d="M40 60 C40 46 46 36 53 29" />
-          <path d="M94 60 C94 54 91 49 85 45" />
-        </g>
-      </svg>
-      <Fx art="firework" w={26} style={{ left: 6, bottom: 16 }} />
-      <Fx art="firework" w={18} style={{ left: 44, bottom: 30 }} />
-      <Fx art="firework" w={22} style={{ left: 74, bottom: 14 }} />
-    </span>
-  ),
+  // A string of stars across the full width of the sidebar (it is wider than the shelf, hence the negative margin).
+  starBanner: () => <Fx flow art="bottomBunting" w={232} style={{ marginLeft: -14, marginBottom: 4 }} />,
 };
 
 export function SidebarShelf({ items }) {

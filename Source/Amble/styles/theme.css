@@ -864,7 +864,6 @@ textarea.input { resize:vertical; min-height:72px; line-height:1.45; }
    existing elements, absolutely positioned, so it can't move or resize anything. */
 .fx { position:absolute; display:block; line-height:0; pointer-events:none; z-index:5; }
 .fx-flow { position:relative; flex-shrink:0; }
-.fx-fireworks { display:block; position:relative; }
 /* Dark pieces (bat, pilgrim hat, pot of gold, web) get a thin light edge so they don't vanish on the dark theme. */
 .app-root.dark .fx-glow { filter: drop-shadow(0 0 1px rgba(255,255,255,.85)); }
 
@@ -886,4 +885,3 @@ textarea.input { resize:vertical; min-height:72px; line-height:1.45; }
 .topbar-title { display:flex; align-items:center; gap:14px; min-width:0; }
 .tax-countdown-pill { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:500; padding:5px 11px; border-radius:999px; color:var(--amber); border:1px solid var(--amber); background:color-mix(in srgb, var(--amber) 14%, transparent); white-space:nowrap; }
 @media (max-width: 520px) { .app-shell-popout .topbar-title { justify-content:center; flex-wrap:wrap; } }
-.fx-trails { position:absolute; left:0; top:0; display:block; }

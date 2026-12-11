@@ -64,14 +64,6 @@ def('heart', 20, 18, `
   <path d="M10 17.2 C-2.6 8.6 1.4 -1 7.6 1.2 C9 1.7 9.8 2.8 10 3.8 C10.2 2.8 11 1.7 12.4 1.2 C18.6 -1 22.6 8.6 10 17.2 Z" fill="#e8466a"/>
   <path d="M5 4.2 C3.4 4.8 2.8 6.6 3.4 8" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>`);
 
-def('firework', 30, 30, `
-  <g stroke-linecap="round" stroke-width="2.2">
-    <path d="M15 4 V10" stroke="#e04848"/><path d="M15 20 V26" stroke="#e04848"/><path d="M4 15 H10" stroke="#2b6fd6"/><path d="M20 15 H26 " stroke="#2b6fd6"/>
-    <path d="M7.2 7.2 L11.2 11.2" stroke="#f2b84b"/><path d="M18.8 18.8 L22.8 22.8" stroke="#f2b84b"/><path d="M22.8 7.2 L18.8 11.2" stroke="#e04848"/><path d="M11.2 18.8 L7.2 22.8" stroke="#2b6fd6"/>
-  </g>
-  <g><circle cx="15" cy="2" r="1.4" fill="#e04848"/><circle cx="15" cy="28" r="1.4" fill="#e04848"/><circle cx="2" cy="15" r="1.4" fill="#2b6fd6"/><circle cx="28" cy="15" r="1.4" fill="#2b6fd6"/><circle cx="5.4" cy="5.4" r="1.3" fill="#f2b84b"/><circle cx="24.6" cy="24.6" r="1.3" fill="#f2b84b"/><circle cx="24.6" cy="5.4" r="1.3" fill="#e04848"/><circle cx="5.4" cy="24.6" r="1.3" fill="#2b6fd6"/></g>
-  <circle cx="15" cy="15" r="2" fill="#f2b84b"/>`);
-
 
 const maple = (fill) => `<path d="M10 0.8 L12.2 5.6 L15.4 3.8 L14.6 9.2 L19.4 8 L16.6 12 L18.6 14 L11.4 14 L11.4 19.4 L8.6 19.4 L8.6 14 L1.4 14 L3.4 12 L0.6 8 L5.4 9.2 L4.6 3.8 L7.8 5.6 Z" fill="${fill}"/>`;
 def('mapleLeaf', 20, 20, maple('#e0662b') + `<path d="M10 4 V18 M10 12 L5 9 M10 12 L15 9" stroke="#a93f14" stroke-width=".9" fill="none" stroke-linecap="round" opacity=".6"/>`);
@@ -214,24 +206,32 @@ ART.cobweb = { w: 64, h: 64, svg: () => {
   </svg>`;
 } };
 
-// star banner swagged across the sidebar's top-right corner (string runs from the top edge to the right edge)
-ART.bunting = { w: 84, h: 58, svg: () => {
-  const A = [0, 0], C = [30, 52], B = [84, 36];
+// A string of stars hung in a swag: the string is a curve from `A` to `B` sagging towards `C`, and a star hangs
+// from it at each position in `ts` (0 = start of the string, 1 = end), in the matching [fill, outline] of `cols`.
+function starBanner({ w, h, A, C, B, ts, cols }) {
   const P = (t) => [(1 - t) * (1 - t) * A[0] + 2 * (1 - t) * t * C[0] + t * t * B[0], (1 - t) * (1 - t) * A[1] + 2 * (1 - t) * t * C[1] + t * t * B[1]];
   const star = (r) => { let d = ''; for (let k = 0; k < 10; k++) { const rr = k % 2 ? r * 0.42 : r; const ang = -Math.PI / 2 + k * Math.PI / 5; d += (k ? 'L' : 'M') + (rr * Math.cos(ang)).toFixed(2) + ' ' + (rr * Math.sin(ang)).toFixed(2) + ' '; } return d + 'Z'; };
-  const cols = [['#e04848', '#e04848'], ['#ffffff', '#2b6fd6'], ['#2b6fd6', '#2b6fd6'], ['#e04848', '#e04848'], ['#ffffff', '#2b6fd6']];
-  const ts = [0.13, 0.31, 0.5, 0.69, 0.87];
-  let stars = '';
-  ts.forEach((t, i) => {
-    const [x, y] = P(t), [x2, y2] = P(t + 0.02), [x1, y1] = P(t - 0.02);
-    const ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
-    stars += `<g transform="translate(${x.toFixed(1)} ${(y + 3).toFixed(1)}) rotate(${(ang * 0.5).toFixed(1)})"><path d="M0 -3 V0" stroke="#9aa9ba" stroke-width="1"/><g transform="translate(0 7.4)"><path d="${star(7)}" fill="${cols[i][0]}" stroke="${cols[i][1]}" stroke-width="1.3" stroke-linejoin="round"/></g></g>`;
-  });
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 58" width="100%" height="100%" style="overflow:visible;display:block">
+  return { w, h, svg: () => {
+    let stars = '';
+    ts.forEach((t, i) => {
+      const [x, y] = P(t), [x2, y2] = P(t + 0.02), [x1, y1] = P(t - 0.02);
+      const ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+      stars += `<g transform="translate(${x.toFixed(1)} ${(y + 3).toFixed(1)}) rotate(${(ang * 0.5).toFixed(1)})"><path d="M0 -3 V0" stroke="#9aa9ba" stroke-width="1"/><g transform="translate(0 7.4)"><path d="${star(7)}" fill="${cols[i][0]}" stroke="${cols[i][1]}" stroke-width="1.3" stroke-linejoin="round"/></g></g>`;
+    });
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" height="100%" style="overflow:visible;display:block" aria-hidden="true" focusable="false">
     <path d="M${A[0]} ${A[1]} Q${C[0]} ${C[1]} ${B[0]} ${B[1]}" fill="none" stroke="#9aa9ba" stroke-width="1.2"/>${stars}
   </svg>`;
-} };
+  } };
+}
+const RED = ['#e04848', '#e04848'], BLUE = ['#2b6fd6', '#2b6fd6'], WHITE = ['#ffffff', '#2b6fd6'];
 
+// Swagged across the sidebar's top-right corner (the string runs from the top edge to the right edge).
+ART.bunting = starBanner({ w: 84, h: 58, A: [0, 0], C: [30, 52], B: [84, 36], ts: [0.13, 0.31, 0.5, 0.69, 0.87], cols: [RED, WHITE, BLUE, RED, WHITE] });
+// Strung from edge to edge across the bottom of the sidebar: a shallower sag, more stars, and the colours in a different order.
+ART.bottomBunting = starBanner({ w: 232, h: 40, A: [0, 2], C: [116, 30], B: [232, 2], ts: [0.08, 0.22, 0.36, 0.5, 0.64, 0.78, 0.92], cols: [BLUE, RED, WHITE, BLUE, RED, WHITE, BLUE] });
+
+// A small star pin for the logo's corner.
+def('starPin', 20, 20, `<path d="M10 1 L12.6 7 L19 7.6 L14.2 11.9 L15.6 18.2 L10 14.9 L4.4 18.2 L5.8 11.9 L1 7.6 L7.4 7 Z" fill="#e04848" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/><path d="M10 4.6 L11.4 8 L8.2 9.4" fill="none" stroke="#f58a8a" stroke-width="1" stroke-linecap="round" opacity=".8"/>`);
 
 // Two more colours of the maple leaf, for the leaves drifting down in the sidebar corner.
 def('mapleGold', 20, 20, maple('#e9a02d') + `<path d="M10 4 V18 M10 12 L5 9 M10 12 L15 9" stroke="#b9770f" stroke-width=".9" fill="none" stroke-linecap="round" opacity=".55"/>`);
@@ -239,8 +239,8 @@ def('mapleRed', 20, 20, maple('#c24a2a') + `<path d="M10 4 V18 M10 12 L5 9 M10 1
 
 // A four-leaf clover: four heart-shaped leaves around the middle (each one is the same leaf turned a quarter), and a stem.
 const cloverLeaf = (turn, fill, vein) => `<g transform="translate(20 19) rotate(${turn})"><path d="M0 0 C-3 -2 -7 -5 -7 -9 C-7 -12 -4.5 -13.5 -2.5 -13 C-1.2 -12.7 0 -11.7 0 -10.5 C0 -11.7 1.2 -12.7 2.5 -13 C4.5 -13.5 7 -12 7 -9 C7 -5 3 -2 0 0 Z" fill="${fill}"/><path d="M0 -1.5 V-10" stroke="${vein}" stroke-width=".9" stroke-linecap="round" opacity=".6"/></g>`;
-def('clover', 40, 54, `
-  <path d="M20 19 C20.5 30 18 38 12.5 47" fill="none" stroke="#23804f" stroke-width="2.2" stroke-linecap="round"/>
+def('clover', 40, 38, `
+  <path d="M20 19 C20.3 25 19 29 16.5 33" fill="none" stroke="#23804f" stroke-width="2.2" stroke-linecap="round"/>
   ${cloverLeaf(0, '#2f9e63', '#1b6a3d')}${cloverLeaf(90, '#3cae71', '#1b6a3d')}${cloverLeaf(180, '#2f9e63', '#1b6a3d')}${cloverLeaf(270, '#3cae71', '#1b6a3d')}
   <circle cx="20" cy="19" r="1.7" fill="#23804f"/>
   <path d="M15 6.4 C16.4 5 18.4 4.6 19.4 5.2" fill="none" stroke="#a6e3bf" stroke-width="1.1" stroke-linecap="round" opacity=".8"/>`);
