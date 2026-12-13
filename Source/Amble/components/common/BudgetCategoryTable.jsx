@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ExpandSlot } from "./ExpandSlot";
 import { budgetCategoryTotal, getSpendIndex } from "../../state/categories";
 import { fmt, fmtDate } from "../../utils/format";
 
@@ -57,7 +57,7 @@ function BudgetCategoryRows({ category, transactions, budgets, allCategories }) 
   if (!isItemized) {
     return (
       <tr>
-        <td>{category.name}</td>
+        <td><span className="name-cell"><ExpandSlot />{category.name}</span></td>
         <td className="muted">{category.date ? fmtDate(category.date) : "—"}</td>
         <td className="amount col-center">{spent !== null ? fmt(spent) : "—"}</td>
         <td className="amount col-center">{fmt(budgeted)}</td>
@@ -71,7 +71,7 @@ function BudgetCategoryRows({ category, transactions, budgets, allCategories }) 
       <tr className="budget-cat-parent-row" onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}>
         <td>
           <span className="budget-cat-expand-cell">
-            <ChevronRight size={13} className={`budget-cat-chevron${expanded ? " expanded" : ""}`} />
+            <ExpandSlot expandable expanded={expanded} />
             {category.name}
           </span>
         </td>

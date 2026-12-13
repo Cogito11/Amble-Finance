@@ -1,4 +1,4 @@
-import { MAX_MONEY, checkMoneyInput } from "../utils/money";
+import { MAX_MONEY, checkMoneyInput, fromCents, toCents } from "../utils/money";
 import { isValidDateStr } from "../utils/dates";
 
 // Pure validation for the add/edit forms. Each checker returns:
@@ -37,7 +37,33 @@ function dateProblem(value, { required }) {
   return isValidDateStr(value) ? null : invalid("That isn't a valid date.");
 }
 
-export function checkTransactionForm({ type, date, amount, accountId, toAccountId }) {
+// Line items of a category or a transaction. A blank amount means 0; anything typed must be a usable
+// non-negative amount. Returns { items, total } with the parsed values, or { problem }.
+function checkLineItems(items, fallbackName) {
+  const parsed = [];
+  let cents = 0;
+  for (const it of items) {
+    const name = String(it.name || "").trim();
+    let value = 0;
+    if (String(it.amount ?? "").trim() !== "") {
+      const amt = checkMoney(it.amount, NON_NEGATIVE);
+      if (amt.problem) return { problem: invalid(`${name || fallbackName}: ${amt.problem.hint}`) };
+      value = amt.value;
+    }
+    cents += toCents(value);
+    parsed.push({ ...it, name: name || fallbackName, amount: value });
+  }
+  return { items: parsed, total: fromCents(cents) };
+}
+
+// What a transaction's line items add up to, ignoring anything not (yet) a valid amount.
+export function lineItemsTotal(items) {
+  return fromCents((items || []).reduce((sum, it) => sum + toCents(moneyOrZero(it.amount)), 0));
+}
+
+// `items` is the optional itemization. The transaction's own amount is what was actually paid, so the items may
+// add up to less than it (tax, or things not worth listing) but never to more.
+export function checkTransactionForm({ type, date, amount, accountId, toAccountId, items = [] }) {
   const amt = checkMoney(amount, POSITIVE);
   if (amt.problem) return amt.problem;
   const dateIssue = dateProblem(date, { required: true });
@@ -47,7 +73,12 @@ export function checkTransactionForm({ type, date, amount, accountId, toAccountI
     if (!toAccountId) return empty("Choose the account to transfer to.");
     if (toAccountId === accountId) return invalid("Choose two different accounts.");
   }
-  return ok({ amount: amt.value });
+  // Rows left completely blank are just dropped.
+  const filled = items.filter((it) => String(it.name || "").trim() !== "" || String(it.amount ?? "").trim() !== "");
+  const lines = checkLineItems(filled, "Untitled item");
+  if (lines.problem) return lines.problem;
+  if (toCents(lines.total) > toCents(amt.value)) return invalid("The items add up to more than the transaction amount.");
+  return ok({ amount: amt.value, items: lines.items });
 }
 
 // A bill's amount is optional: leave it blank for a bill whose amount isn't known yet (a utility bill that varies,
@@ -101,15 +132,22 @@ export function checkGoalForm({ name, targetAmount, trackingMode, accountId, man
 }
 
 // Category form: the monthly limit is optional (blank = no limit); income categories have none.
-export function checkCategoryForm({ name, type, limit }) {
+// An itemized expense category's limit is the sum of its items instead of a typed number.
+export function checkCategoryForm({ name, type, limit, mode, items = [] }) {
   if (!String(name || "").trim()) return empty("Enter a name.");
+  if (type === "expense" && mode === "items") {
+    const lines = checkLineItems(items, "Untitled expense");
+    if (lines.problem) return lines.problem;
+    if (items.some((it) => dateProblem(it.date, { required: false }))) return invalid("An item's date isn't valid.");
+    return ok({ limit: lines.total, items: lines.items });
+  }
   let limitValue = 0;
   if (type === "expense" && String(limit ?? "").trim() !== "") {
     const l = checkMoney(limit, NON_NEGATIVE);
     if (l.problem) return invalid(`Monthly budget limit: ${l.problem.hint}`);
     limitValue = l.value;
   }
-  return ok({ limit: limitValue });
+  return ok({ limit: limitValue, items: [] });
 }
 
 // The quick "add amount saved" box on a manual goal card. Returns the amount to add, or null.

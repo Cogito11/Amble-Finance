@@ -25,7 +25,7 @@ import { TransactionsView } from "./components/views/TransactionsView";
 import { PlanView } from "./components/views/PlanView";
 import { DYNAMIC_KEY, HIDE_AMOUNTS_KEY, NAV_ITEMS, SIDEBAR_KEY, STATUS_KEY, STATUS_SECTIONS, STORAGE_KEY, THEME_KEY, VIEW_TITLES, WIDGETS_KEY, defaultStatusPrefs, defaultWidgetPrefs } from "./constants";
 import { computeBalances, nextTopAccountOrder, sortedAccountsList } from "./state/accounts";
-import { clearRemovedCategoryRefs, recolorCategoryAndChildren, refreshCategoryColors as redistributeCategoryColors, syncBudgetCategories } from "./state/categories";
+import { clearRemovedCategoryRefs, recolorCategoryAndChildren, refreshCategoryColors as redistributeCategoryColors, saveGeneralCategory, syncBudgetCategories } from "./state/categories";
 import { defaultState, nextTopBudgetOrder, rolloverDueBudgets, sortedBudgetsList } from "./state/budgets";
 import { accountTotals, netForMonth } from "./state/totals";
 import { applyBillEdit, clearRemovedCategoryFromBills, clearRemovedTransactionFromBills, removeBillScope, resolveBillCategoryId } from "./state/planning";
@@ -725,18 +725,15 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
     });
   };
 
-  const saveCategory = (c) => {
+  // `items` are an itemized category's line items ([] for a bulk one). Transactions filed under an item that was
+  // removed move up to the category itself rather than losing their category.
+  const saveCategory = (c, items = []) => {
     setState((s) => {
-      const exists = s.categories.some((x) => x.id === c.id);
-      const prev = exists ? s.categories.find((x) => x.id === c.id) : null;
-      let categories = exists ? s.categories.map((x) => x.id === c.id ? c : x) : [...s.categories, c];
-      // Sub-expenses always mirror their parent's color (see nextCategoryColor
-      // in state/categories.js), so if this edit changed a top-level category's
-      // color, propagate it to any children instead of letting them go stale.
-      if (!c.parentCategoryId && prev && prev.color !== c.color) {
-        categories = recolorCategoryAndChildren(categories, c.id, c.color);
-      }
-      return { ...s, categories };
+      const { categories, removedIds } = saveGeneralCategory(s.categories, c, items);
+      if (!removedIds.length) return { ...s, categories };
+      const removed = new Set(removedIds);
+      const refile = (record) => (removed.has(record.categoryId) ? { ...record, categoryId: c.id } : record);
+      return { ...s, categories, transactions: s.transactions.map(refile), bills: s.bills.map(refile) };
     });
     setCatModal(null);
   };
@@ -748,18 +745,24 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
   const recolorBudgetCategory = (categoryId, color) => {
     setState((s) => ({ ...s, categories: recolorCategoryAndChildren(s.categories, categoryId, color) }));
   };
+  // A category and its line items are deleted together.
+  const categoryAndItemIds = (categories, id) => new Set([id, ...categories.filter((c) => c.parentCategoryId === id).map((c) => c.id)]);
   const deleteCategory = (id) => {
-    setState((s) => ({
-      ...s,
-      categories: s.categories.filter((c) => c.id !== id),
-      transactions: s.transactions.map((t) => t.categoryId === id ? { ...t, categoryId: null } : t),
-      bills: clearRemovedCategoryFromBills(s.bills, [id]),
-    }));
+    setState((s) => {
+      const ids = categoryAndItemIds(s.categories, id);
+      return {
+        ...s,
+        categories: s.categories.filter((c) => !ids.has(c.id)),
+        transactions: s.transactions.map((t) => (ids.has(t.categoryId) ? { ...t, categoryId: null } : t)),
+        bills: clearRemovedCategoryFromBills(s.bills, [...ids]),
+      };
+    });
     setCatModal(null);
   };
   const requestDeleteCategory = (id) => {
     const c = state.categories.find((x) => x.id === id);
-    const inUse = state.transactions.some((t) => t.categoryId === id);
+    const ids = categoryAndItemIds(state.categories, id);
+    const inUse = state.transactions.some((t) => ids.has(t.categoryId));
     setConfirmDialog({
       title: "Delete category?",
       message: inUse
@@ -1402,7 +1405,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
               />
             )}
             {effectiveView === "transactions" && (
-              <TransactionsView accounts={state.accounts} categories={state.categories} transactions={state.transactions} onEdit={setTxModal} onAdd={() => setTxModal({})} onDelete={requestDeleteTransaction} searchInputRef={searchInputRef} />
+              <TransactionsView accounts={state.accounts} categories={state.categories} transactions={state.transactions} onEdit={setTxModal} onItemize={(t) => setTxModal({ ...t, startItemizing: true })} onAdd={() => setTxModal({})} onDelete={requestDeleteTransaction} searchInputRef={searchInputRef} />
             )}
             {effectiveView === "accounts" && (
               <AccountsView accounts={state.accounts} balances={balances} onAdd={() => setAccModal({})} onEdit={setAccModal} onReorder={reorderAccount} onViewClosed={() => setClosedAccountsOpen(true)} />

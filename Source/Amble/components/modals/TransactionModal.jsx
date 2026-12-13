@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
-  Trash2
+  Trash2, ListPlus
 } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { FormHint } from "../common/FormHint";
-import { checkTransactionForm } from "../../state/inputs";
+import { LineItemsEditor } from "../common/LineItemsEditor";
+import { checkTransactionForm, lineItemsTotal } from "../../state/inputs";
 import { categoryIncome, categorySpend } from "../../state/categories";
 import { isValidDateStr, todayStr } from "../../utils/dates";
 import { fmt } from "../../utils/format";
@@ -29,6 +30,11 @@ export function TransactionModal({ initial, accounts, categories, budgets, trans
   const [toAccountId, setToAccountId] = useState(initial.toAccountId || "");
   const [categoryId, setCategoryId] = useState(initial.categoryId || "");
   const [notes, setNotes] = useState(initial.notes || "");
+  // Optional line items (what was actually bought). Opened from the list's itemize button, start with a blank row.
+  const [items, setItems] = useState(() => {
+    if (initial.items && initial.items.length) return initial.items.map((it) => ({ ...it }));
+    return initial.startItemizing ? [{ id: uid(), name: "", amount: "" }] : [];
+  });
   // Tracks whether the user has manually typed into the description box - either just now,
   // or already (editing a transaction that already has a description). Once true, category
   // changes stop touching the description entirely; only our own autofill leaves it false.
@@ -60,7 +66,11 @@ export function TransactionModal({ initial, accounts, categories, budgets, trans
   // "General <parent>" isn't a selectable specific expense - if the chosen category has
   // sub-items, the transaction must point at one of them, so default to the first as soon
   // as the current selection isn't one (e.g. right after picking a parent that has items).
+  // The exception is a saved transaction filed on the category before it was itemized: editing
+  // something else about it must not quietly move it to the first item.
+  const filedOnParent = !!initial.id && !!initial.categoryId && initial.categoryId === selectedParentId;
   useEffect(() => {
+    if (filedOnParent && categoryId === initial.categoryId) return;
     if (subCategories.length > 0 && !subCategories.some((c) => c.id === categoryId)) {
       const firstSub = subCategories[0];
       setCategoryId(firstSub.id);
@@ -141,8 +151,10 @@ export function TransactionModal({ initial, accounts, categories, budgets, trans
 
   // Validates the amount (finite, positive, rounded to cents), the date (required, a real calendar
   // date) and the accounts. The form saves the parsed values, not whatever text happened to be typed.
-  const check = checkTransactionForm({ type, date, amount, accountId, toAccountId });
+  const check = checkTransactionForm({ type, date, amount, accountId, toAccountId, items });
   const canSave = check.valid;
+  const itemsTotal = lineItemsTotal(items);
+  const unitemizedCents = toCents(parseFloat(amount) || 0) - toCents(itemsTotal);
 
   const submit = () => {
     if (!canSave) return;
@@ -155,6 +167,7 @@ export function TransactionModal({ initial, accounts, categories, budgets, trans
       categoryId: categoryId || null,
       // Optional: left off the transaction entirely when empty, so older data and clearing look the same.
       ...(notes.trim() ? { notes: notes.trim() } : {}),
+      ...(check.items.length ? { items: check.items.map(({ id, name, amount: value }) => ({ id, name, amount: value })) } : {}),
     });
   };
 
@@ -218,8 +231,42 @@ export function TransactionModal({ initial, accounts, categories, budgets, trans
           <div className="form-group">
             <label>Specific expense</label>
             <select className="select" value={categoryId} onChange={(e) => handleCategoryChange(e.target.value)}>
+              {filedOnParent && <option value={selectedParentId}>No specific expense</option>}
               {subCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
+          </div>
+        )}
+        {items.length === 0 ? (
+          <button type="button" className="btn btn-ghost btn-sm tx-itemize-btn" onClick={() => setItems([{ id: uid(), name: "", amount: "" }])}>
+            <ListPlus size={13} /> Itemize
+          </button>
+        ) : (
+          <div className="form-group">
+            <div className="tx-items-header">
+              <label>Items</label>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setItems([])}>Remove itemization</button>
+            </div>
+            <LineItemsEditor
+              items={items}
+              onChange={setItems}
+              namePlaceholder="Item (e.g. Paper towels)"
+              addLabel="Add item"
+              removeLabel="Remove item"
+              summary={(
+                <div className="budget-cat-subtotal muted">
+                  Items: {fmt(itemsTotal)}
+                  {unitemizedCents > 0 && <> · Not itemized: {fmt(fromCents(unitemizedCents))}</>}
+                  {unitemizedCents < 0 && <span className="tone-rust"> · Over by {fmt(fromCents(-unitemizedCents))}</span>}
+                </div>
+              )}
+            />
+            {/* Only offered when there's no usable amount yet, or the items overshoot it. Items that add up to
+                less are normal (tax), and replacing the amount paid then would be a mistake. */}
+            {itemsTotal > 0 && (unitemizedCents < 0 || !(parseFloat(amount) > 0)) && (
+              <button type="button" className="btn btn-ghost btn-sm tx-itemize-btn" onClick={() => setAmount(itemsTotal.toFixed(2))}>
+                Set amount to {fmt(itemsTotal)}
+              </button>
+            )}
           </div>
         )}
         <div className="form-group">

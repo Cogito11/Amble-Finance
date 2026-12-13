@@ -151,6 +151,25 @@ const cleanDate = (v) => {
 
 /* ---------------------------------- per-collection rules ---------------------------------- */
 
+// A transaction's line items. Returns the same list when nothing needed fixing.
+function cleanTransactionItems(items, report) {
+  if (items === undefined || items === null) return undefined;
+  if (!Array.isArray(items)) { report.quarantine("transactions", "a transaction's items weren't a list", items); return undefined; }
+  const claim = makeIdClaimer(report, "transactions");
+  const out = [];
+  let changed = false;
+  for (const item of items) {
+    if (!isRecord(item)) { report.quarantine("transactions", "a transaction item wasn't a record", item); changed = true; continue; }
+    const { id, changed: idChanged } = claim(item.id);
+    const amount = money(item.amount);
+    if (amount !== item.amount) report.repair("transactions", "item amounts were fixed up");
+    const next = patchRecord(item, { id: idChanged ? id : item.id, name: asText(item.name, "Untitled item"), amount });
+    if (next !== item) changed = true;
+    out.push(next);
+  }
+  return changed ? out : items;
+}
+
 function validateTransaction(t, { claimId, report }) {
   if (!TRANSACTION_TYPES.includes(t.type)) return { reject: "unknown transaction type" };
   const amount = toFiniteNumber(t.amount);
@@ -175,6 +194,7 @@ function validateTransaction(t, { claimId, report }) {
       toAccountId: t.type === "transfer" ? (typeof t.toAccountId === "string" ? t.toAccountId : asText(t.toAccountId, null) || null) : (t.toAccountId ?? null),
       categoryId: t.categoryId ? asText(t.categoryId, null) : null,
       ...textPatch(t, ["notes"]),
+      ...(t.items === undefined ? {} : { items: cleanTransactionItems(t.items, report) }),
     }, ["toAccountId", "categoryId"]),
   };
 }

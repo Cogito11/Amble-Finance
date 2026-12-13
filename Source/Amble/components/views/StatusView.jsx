@@ -1,14 +1,15 @@
 import React, { useMemo, useState } from "react";
 import {
-  Plus, Pencil, Trash2, ClipboardList, ChevronRight, Sliders, Receipt
+  Plus, Pencil, Trash2, ClipboardList, Sliders, Receipt
 } from "lucide-react";
 import { EmptyState } from "../common/EmptyState";
+import { ExpandSlot } from "../common/ExpandSlot";
 import { Gauge } from "../common/Gauge";
 import { BudgetProgress } from "../common/BudgetProgress";
 import { STATUS_SECTIONS, defaultStatusPrefs } from "../../constants";
 import { categorySpend, categorySpendTransactions, budgetAllocated, budgetProgress, rolling30Expenses } from "../../state/categories";
 import { budgetIncomeTotal } from "../../state/budgets";
-import { todayStr } from "../../utils/dates";
+import { isValidDateStr, todayStr } from "../../utils/dates";
 import { roundMoney, sumMoneyBy } from "../../utils/money";
 import { fmt, fmtDate } from "../../utils/format";
 
@@ -221,26 +222,7 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
   });
 
   const renderCategoryRows = (list) => list.map((c) => (
-    <tr
-      key={c.id}
-      className="cat-row"
-      tabIndex={0}
-      onClick={() => { if (window.getSelection().toString()) return; onEdit(c); }}
-      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onEdit(c); } }}
-    >
-      <td><span className="legend-dot" style={{ background: c.color, marginRight: 8 }} />{c.name}</td>
-      <td className="muted" style={{ textTransform: "capitalize" }}>{c.type}</td>
-      <td className="amount col-center">{c.type === "expense" ? fmt(c.spent) : "—"}</td>
-      <td className="amount col-center">{c.type === "expense" ? (c.limit > 0 ? fmt(c.limit) : <span className="muted">Not set</span>) : "—"}</td>
-      <td className={`amount col-center ${c.type === "expense" && c.limit > 0 && c.limit - c.spent < 0 ? "tone-rust" : ""}`}>
-        {c.type === "expense" && c.limit > 0 ? fmt(c.limit - c.spent) : "—"}
-      </td>
-      <td className="row-actions-cell">
-        <div className="row-actions">
-          <button className="icon-btn" onClick={(e) => { e.stopPropagation(); onDelete(c.id); }} aria-label="Delete category"><Trash2 size={14} /></button>
-        </div>
-      </td>
-    </tr>
+    <GeneralCategoryRow key={c.id} category={c} categories={categories} transactions={transactions} budgets={budgets} onEdit={onEdit} onDelete={onDelete} />
   ));
 
   const renderBudgetCategoryRows = (list) => list.map((c) => (
@@ -328,7 +310,7 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
                       onClick={hasTx ? () => setExpandedBreakdownKey(isOpen ? null : r.key) : undefined}
                     >
                       <span className="spend-breakdown-row-name">
-                        {hasTx && <ChevronRight size={13} className={`budget-cat-chevron${isOpen ? " expanded" : ""}`} />}
+                        <ExpandSlot expandable={hasTx} expanded={isOpen} />
                         <span className="legend-dot" style={{ background: r.color }} />
                         {r.name}
                       </span>
@@ -393,7 +375,7 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
                       onClick={hasItems ? () => setExpandedAllocKey(isOpen ? null : r.key) : undefined}
                     >
                       <span className="spend-breakdown-row-name">
-                        {hasItems && <ChevronRight size={13} className={`budget-cat-chevron${isOpen ? " expanded" : ""}`} />}
+                        <ExpandSlot expandable={hasItems} expanded={isOpen} />
                         <span className="legend-dot" style={{ background: r.color }} />
                         {r.name}
                       </span>
@@ -505,7 +487,7 @@ function StatusBudgetCategoryRow({ category, categories, transactions, budgets }
   if (!isItemized) {
     return (
       <tr>
-        <td><span className="legend-dot" style={{ background: category.color, marginRight: 8 }} />{category.name}</td>
+        <td><span className="name-cell"><ExpandSlot /><span className="legend-dot" style={{ background: category.color }} />{category.name}</span></td>
         <td className="amount col-center">{fmt(category.spent)}</td>
         <td className="amount col-center">{category.limit > 0 ? fmt(category.limit) : <span className="muted">Not set</span>}</td>
         <td className={`amount col-center ${category.limit > 0 && category.limit - category.spent < 0 ? "tone-rust" : ""}`}>
@@ -520,7 +502,7 @@ function StatusBudgetCategoryRow({ category, categories, transactions, budgets }
       <tr className="budget-cat-parent-row" onClick={() => setExpanded((e) => !e)}>
         <td>
           <span className="budget-cat-expand-cell">
-            <ChevronRight size={13} className={`budget-cat-chevron${expanded ? " expanded" : ""}`} />
+            <ExpandSlot expandable expanded={expanded} />
             <span className="legend-dot" style={{ background: category.color }} />
             {category.name}
           </span>
@@ -541,6 +523,63 @@ function StatusBudgetCategoryRow({ category, categories, transactions, budgets }
             <td className="amount col-center">{fmt(itSpent)}</td>
             <td className="amount col-center">{it.limit > 0 ? fmt(it.limit) : <span className="muted">Not set</span>}</td>
             <td className={`amount col-center ${itOver ? "tone-rust" : ""}`}>{it.limit > 0 ? fmt(itRemaining) : "—"}</td>
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+
+// Renders one row of the "General categories" table. Clicking the row edits the category, as it always has; an
+// itemized one also has an arrow that opens its expenses underneath.
+function GeneralCategoryRow({ category: c, categories, transactions, budgets, onEdit, onDelete }) {
+  const [expanded, setExpanded] = useState(false);
+  const items = c.type === "expense" ? categories.filter((cc) => cc.parentCategoryId === c.id) : [];
+  const isItemized = items.length > 0;
+  const edit = () => { if (window.getSelection().toString()) return; onEdit(c); };
+
+  return (
+    <>
+      <tr
+        className="cat-row"
+        tabIndex={0}
+        onClick={edit}
+        onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onEdit(c); } }}
+      >
+        <td>
+          <span className="name-cell">
+            <ExpandSlot expandable={isItemized} expanded={expanded} onToggle={() => setExpanded((v) => !v)} label={`${expanded ? "Hide" : "Show"} expenses in ${c.name}`} />
+            <span className="legend-dot" style={{ background: c.color }} />
+            {c.name}
+          </span>
+        </td>
+        <td className="muted" style={{ textTransform: "capitalize" }}>{c.type}</td>
+        <td className="amount col-center">{c.type === "expense" ? fmt(c.spent) : "—"}</td>
+        <td className="amount col-center">{c.type === "expense" ? (c.limit > 0 ? fmt(c.limit) : <span className="muted">Not set</span>) : "—"}</td>
+        <td className={`amount col-center ${c.type === "expense" && c.limit > 0 && c.limit - c.spent < 0 ? "tone-rust" : ""}`}>
+          {c.type === "expense" && c.limit > 0 ? fmt(c.limit - c.spent) : "—"}
+        </td>
+        <td className="row-actions-cell">
+          <div className="row-actions">
+            <button className="icon-btn" onClick={(e) => { e.stopPropagation(); onDelete(c.id); }} aria-label="Delete category"><Trash2 size={14} /></button>
+          </div>
+        </td>
+      </tr>
+      {isItemized && expanded && items.map((it) => {
+        const itSpent = categorySpend(it, transactions, budgets, categories);
+        const itRemaining = it.limit - itSpent;
+        return (
+          <tr key={it.id} className="cat-row budget-cat-item-subrow" onClick={edit}>
+            <td className="budget-cat-item-name-cell">
+              <span className="legend-dot" style={{ background: it.color || c.color, marginRight: 8 }} />
+              {it.name}
+              {isValidDateStr(it.date) && <span className="tx-item-count">{fmtDate(it.date)}</span>}
+            </td>
+            <td />
+            <td className="amount col-center">{fmt(itSpent)}</td>
+            <td className="amount col-center">{it.limit > 0 ? fmt(it.limit) : <span className="muted">Not set</span>}</td>
+            <td className={`amount col-center ${it.limit > 0 && itRemaining < 0 ? "tone-rust" : ""}`}>{it.limit > 0 ? fmt(itRemaining) : "—"}</td>
+            <td />
           </tr>
         );
       })}

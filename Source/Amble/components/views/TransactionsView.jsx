@@ -1,10 +1,12 @@
 import React, { useMemo, useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import {
-  Receipt, Trash2, ArrowRightLeft, Search, ListFilter, X, AlertCircle
+  Receipt, Trash2, ArrowRightLeft, Search, ListFilter, X, AlertCircle, ListPlus
 } from "lucide-react";
 import { EmptyState } from "../common/EmptyState";
+import { ExpandSlot } from "../common/ExpandSlot";
 import { areAmountsHidden, fmt, fmtDate } from "../../utils/format";
 import { isValidDateStr } from "../../utils/dates";
+import { fromCents, toCents } from "../../utils/money";
 
 const SEARCH_DEBOUNCE_MS = 200;
 const DEFAULT_ROW_HEIGHT = 49; // px - only used until real rows have been measured; after that the running average of measured rows stands in for unmeasured ones
@@ -33,6 +35,13 @@ function buildOffsets(rows, heights, fallback) {
   }
   offsets[rows.length] = y;
   return offsets;
+}
+
+// The last <tr> belonging to a transaction: its final line-item row when expanded, otherwise the row itself.
+function lastRowOfGroup(row) {
+  let last = row;
+  while (last.nextElementSibling?.dataset?.txSub !== undefined) last = last.nextElementSibling;
+  return last;
 }
 
 // Index of the row containing vertical position y (binary search).
@@ -71,26 +80,44 @@ const DEFAULT_FILTERS = {
   accountId: "all", amountMin: "", amountMax: "",
 };
 
-// A single transaction row, memoized so scrolling/loading/unloading doesn't
-// force a re-render of rows that aren't actually changing.
+// A single transaction, memoized so scrolling/loading/unloading doesn't
+// force a re-render of rows that aren't actually changing. An expanded itemized
+// transaction is its own row followed by one row per line item; the windowing
+// code treats that whole group as one (tall) row.
 // `hidden` (the Hide amounts setting) is not read inside the row; it is a prop only so a memoised row redraws when it changes.
-const TransactionRow = React.memo(function TransactionRow({ t, categoryMap, accountMap, onEdit, onDelete, hidden }) { // eslint-disable-line no-unused-vars
+const TransactionRow = React.memo(function TransactionRow({ t, categoryMap, accountMap, expanded, onToggle, onEdit, onItemize, onDelete, hidden }) { // eslint-disable-line no-unused-vars
   const category = categoryMap.get(t.categoryId);
   const accountName = accountMap.get(t.accountId)?.name || "—";
   const toAccountName = accountMap.get(t.toAccountId)?.name || "—";
   const categoryName = category?.name || "Uncategorized";
   const categoryColor = category?.color || "var(--border)";
+  const items = t.items || [];
+  const itemized = items.length > 0;
+  const open = itemized && expanded;
+  const remainderCents = open ? toCents(t.amount) - items.reduce((sum, it) => sum + toCents(it.amount), 0) : 0;
+  const edit = () => { if (window.getSelection().toString()) return; onEdit(t); };
 
   return (
+    <>
     <tr
       className="tx-row"
       data-tx-id={String(t.id)}
+      data-anchor={String(t.id)}
       tabIndex={0}
-      onClick={() => { if (window.getSelection().toString()) return; onEdit(t); }}
-      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onEdit(t); } }}
+      onClick={edit}
+      // Keys pressed on the buttons inside the row are theirs, not a request to edit.
+      onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onEdit(t); } }}
     >
       <td className="muted">{fmtDate(t.date)}</td>
-      <td>{t.description || "—"}</td>
+      <td>
+        <span className="name-cell">
+          <ExpandSlot expandable={itemized} expanded={open} onToggle={() => onToggle(t.id)} label={`${open ? "Hide" : "Show"} items in ${t.description || "this transaction"}`} />
+          <span>
+            {t.description || "—"}
+            {itemized && <span className="tx-item-count">{items.length} item{items.length === 1 ? "" : "s"}</span>}
+          </span>
+        </span>
+      </td>
       <td>
         {t.type === "transfer" ? (
           <div className="pill-group">
@@ -101,8 +128,30 @@ const TransactionRow = React.memo(function TransactionRow({ t, categoryMap, acco
       </td>
       <td className="muted">{accountName}</td>
       <td className={`amount ${t.type === "income" ? "tone-teal" : t.type === "expense" ? "tone-rust" : ""}`}>{t.type === "income" ? "+" : t.type === "expense" ? "−" : ""}{fmt(t.amount)}</td>
-      <td className="row-actions-cell"><div className="row-actions"><button className="icon-btn" onClick={(e) => { e.stopPropagation(); onDelete(t.id); }} aria-label="Delete transaction"><Trash2 size={14} /></button></div></td>
+      <td className="row-actions-cell">
+        <div className="row-actions">
+          <button className="icon-btn" onClick={(e) => { e.stopPropagation(); onItemize(t); }} aria-label={itemized ? "Edit items" : "Itemize transaction"} title={itemized ? "Edit items" : "Itemize transaction"}><ListPlus size={14} /></button>
+          <button className="icon-btn" onClick={(e) => { e.stopPropagation(); onDelete(t.id); }} aria-label="Delete transaction" title="Delete transaction"><Trash2 size={14} /></button>
+        </div>
+      </td>
     </tr>
+    {open && items.map((it) => (
+      <tr key={it.id} className="tx-item-row" data-tx-sub="" data-anchor={`${t.id}:${it.id}`} onClick={edit}>
+        <td />
+        <td colSpan="3" className="tx-item-name">{it.name}</td>
+        <td className="amount">{fmt(it.amount)}</td>
+        <td />
+      </tr>
+    ))}
+    {open && remainderCents > 0 && (
+      <tr className="tx-item-row tx-item-remainder" data-tx-sub="" data-anchor={`${t.id}:remainder`} onClick={edit}>
+        <td />
+        <td colSpan="3" className="tx-item-name">Not itemized (tax, fees or other)</td>
+        <td className="amount">{fmt(fromCents(remainderCents))}</td>
+        <td />
+      </tr>
+    )}
+    </>
   );
 });
 
@@ -120,7 +169,7 @@ function SpacerRow({ height }) {
 }
 
 /* ---------------------------------- transactions view ---------------------------------- */
-export function TransactionsView({ accounts, categories, transactions, onEdit, onAdd, onDelete, searchInputRef }) {
+export function TransactionsView({ accounts, categories, transactions, onEdit, onItemize, onAdd, onDelete, searchInputRef }) {
   const [search, setSearch] = useState("");
   // The raw `search` state updates on every keystroke so the input itself
   // stays responsive, but the expensive filter/sort pass below only reacts to
@@ -134,6 +183,14 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
   const [openFilter, setOpenFilter] = useState(null);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [sort, setSort] = useState({ column: "date", direction: "desc" });
+  // Which itemized transactions are open. Held here, not in the row, so a row stays open after scrolling out of
+  // the mounted window and back (its remembered height would be wrong otherwise).
+  const [expandedIds, setExpandedIds] = useState(() => new Set());
+  const toggleExpanded = useCallback((id) => setExpandedIds((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  }), []);
 
   // Transactions saved before dates were validated can have a blank/invalid date. They're missing
   // from every month-based total and chart, and sort to the very bottom where they'd never be
@@ -160,9 +217,11 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
 
   const categoryFilterOptions = useMemo(() => {
     const parentIds = new Set(categories.filter((c) => c.parentCategoryId).map((c) => c.parentCategoryId));
-    const names = new Set(categories.filter((c) => !parentIds.has(c.id)).map((c) => c.name));
+    // An itemized category is listed by its items, plus by its own name if anything is still filed directly on it.
+    const usedIds = new Set(transactions.map((t) => t.categoryId));
+    const names = new Set(categories.filter((c) => !parentIds.has(c.id) || usedIds.has(c.id)).map((c) => c.name));
     return [...names].sort((a, b) => a.localeCompare(b));
-  }, [categories]);
+  }, [categories, transactions]);
 
   const updateFilter = (patch) => setFilters((current) => ({ ...current, ...patch }));
   const clearFilter = (column) => {
@@ -222,7 +281,7 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
       if (hasAmountMin && transaction.amount < amountMin) return false;
       if (hasAmountMax && transaction.amount > amountMax) return false;
       if (searchTerm) {
-        const haystack = [transaction.description, transaction.notes, catName(transaction.categoryId), accName(transaction.accountId), accName(transaction.toAccountId), transaction.type];
+        const haystack = [transaction.description, transaction.notes, catName(transaction.categoryId), accName(transaction.accountId), accName(transaction.toAccountId), transaction.type, ...(transaction.items || []).map((it) => it.name)];
         if (!haystack.filter(Boolean).some((value) => String(value).toLowerCase().includes(searchTerm))) return false;
       }
       return true;
@@ -251,8 +310,11 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
 
   // ---- variable-height windowing -------------------------------------------
   // Real row heights are measured after render and cached by transaction id.
-  // Unmeasured rows are assumed to be the average measured height.
+  // An expanded transaction's height includes its line-item rows. Unmeasured
+  // rows are assumed to be the average measured height of a main row alone, so
+  // a few long receipts being open can't inflate the estimate for everything else.
   const heightsRef = useRef(new Map());
+  const baseHeightsRef = useRef(new Map());
   const heightStatsRef = useRef({ sum: 0, count: 0 });
   const [layoutVersion, setLayoutVersion] = useState(0);
 
@@ -307,7 +369,7 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
     if (!body) return;
     const { top, edge } = readScroll();
     for (const row of body.children) {
-      const id = row.dataset?.txId;
+      const id = row.dataset?.anchor;
       if (id === undefined) continue;
       const rect = row.getBoundingClientRect();
       if (rect.bottom > edge) {
@@ -366,7 +428,7 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
 
     const anchor = anchorRef.current;
     if (anchor && anchor.filtered === filtered) {
-      const el = body.querySelector(`[data-tx-id="${CSS.escape(anchor.id)}"]`);
+      const el = body.querySelector(`[data-anchor="${CSS.escape(anchor.id)}"]`);
       if (el) {
         const { top, edge } = readScroll();
         const expected = anchor.offset - (top - anchor.scrollTop);
@@ -380,16 +442,26 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
       const heights = heightsRef.current;
       const stats = heightStatsRef.current;
       const tops = Array.from(rowEls, (el) => el.getBoundingClientRect());
+      const baseHeights = baseHeightsRef.current;
       let changed = false;
       for (let i = 0; i < rowEls.length; i++) {
-        // Distance to the next row's top (or own height for the last one)
-        // so fractional pixels and collapsed borders can't accumulate error.
-        const h = i + 1 < tops.length ? tops[i + 1].top - tops[i].top : tops[i].height;
+        // Distance to the next transaction's top (or the bottom of its own last
+        // row for the final one) so fractional pixels and collapsed borders
+        // can't accumulate error.
+        const tail = lastRowOfGroup(rowEls[i]);
+        const tailBottom = tail === rowEls[i] ? tops[i].bottom : tail.getBoundingClientRect().bottom;
+        const h = i + 1 < tops.length ? tops[i + 1].top - tops[i].top : tailBottom - tops[i].top;
         const id = visibleRows[i].id;
+        const base = h - (tailBottom - tops[i].bottom);
+        const prevBase = baseHeights.get(id);
+        if (prevBase === undefined || Math.abs(prevBase - base) > 0.5) {
+          if (prevBase === undefined) stats.count += 1;
+          stats.sum += base - (prevBase ?? 0);
+          baseHeights.set(id, base);
+          changed = true;
+        }
         const prev = heights.get(id);
         if (prev === undefined || Math.abs(prev - h) > 0.5) {
-          if (prev === undefined) stats.count += 1;
-          stats.sum += h - (prev ?? 0);
           heights.set(id, h);
           changed = true;
         }
@@ -398,7 +470,8 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
     }
 
     captureAnchor();
-  }, [visibleRows, offsets]);
+    // expandedIds: opening or closing a row changes its height without changing which rows are mounted.
+  }, [visibleRows, offsets, expandedIds]);
 
   // Recompute the window when the matched set or the measured layout changes.
   useLayoutEffect(() => {
@@ -432,6 +505,7 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
       const width = (scrollParent || document.documentElement).clientWidth;
       if (widthRef.current !== null && widthRef.current !== width) {
         heightsRef.current.clear();
+        baseHeightsRef.current.clear();
         heightStatsRef.current = { sum: 0, count: 0 };
         setLayoutVersion((v) => v + 1);
       }
@@ -461,6 +535,7 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
 
   const handleEdit = useCallback((t) => onEdit(t), [onEdit]);
   const handleDelete = useCallback((id) => onDelete(id), [onDelete]);
+  const handleItemize = useCallback((t) => onItemize(t), [onItemize]);
 
   // A click anywhere outside the open filter's own trigger/menu closes it.
   useEffect(() => {
@@ -547,7 +622,10 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
                       t={t}
                       categoryMap={categoryMap}
                       accountMap={accountMap}
+                      expanded={expandedIds.has(t.id)}
+                      onToggle={toggleExpanded}
                       onEdit={handleEdit}
+                      onItemize={handleItemize}
                       onDelete={handleDelete}
                       hidden={areAmountsHidden()}
                     />

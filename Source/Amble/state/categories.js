@@ -289,6 +289,35 @@ export function categoryIncome(category, transactions, budgets, categories) {
   return getSpendIndex(transactions, categories, budgets).income(category);
 }
 
+// Saves a general (not budget-owned) category together with its line items. As with an itemized budget category,
+// each item is a sub-category (linked by parentCategoryId) that a transaction can be filed under. An item keeps its
+// id across edits, so transactions stay attached to it. `removedIds` are the sub-categories that no longer exist;
+// the caller decides where their transactions go.
+export function saveGeneralCategory(categories, category, items = []) {
+  const children = categories.filter((c) => c.parentCategoryId === category.id);
+  const existing = new Map(children.map((c) => [c.id, c]));
+  const nextChildren = items.map((it) => ({
+    ...existing.get(it.id),
+    id: it.id,
+    name: it.name,
+    type: "expense",
+    limit: it.amount,
+    date: it.date || null,
+    color: category.color,
+    planId: category.planId ?? null,
+    parentCategoryId: category.id,
+  }));
+
+  // Keep the category where it was in the list, with its items right after it.
+  const rest = categories.filter((c) => c.parentCategoryId !== category.id);
+  const at = rest.findIndex((c) => c.id === category.id);
+  if (at >= 0) rest.splice(at, 1, category, ...nextChildren);
+  else rest.push(category, ...nextChildren);
+
+  const kept = new Set(items.map((it) => it.id));
+  return { categories: rest, removedIds: children.filter((c) => !kept.has(c.id)).map((c) => c.id) };
+}
+
 // Mirrors a budget's categories into the app-wide category list so they can be
 // assigned to real transactions. Keeps existing links, creates new categories
 // for new budget categories, and deletes ones removed from the budget (their ids

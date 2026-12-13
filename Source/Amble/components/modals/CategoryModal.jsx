@@ -4,9 +4,11 @@ import {
 } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { FormHint } from "../common/FormHint";
-import { checkCategoryForm } from "../../state/inputs";
+import { LineItemsEditor } from "../common/LineItemsEditor";
+import { checkCategoryForm, lineItemsTotal } from "../../state/inputs";
 import { ColorSwatchButton } from "../common/ColorSwatchButton";
 import { nextCategoryColor } from "../../state/categories";
+import { fmt } from "../../utils/format";
 import { blurOnWheel, uid } from "../../utils/misc";
 
 export function CategoryModal({ initial, categories, onSave, onClose, onDelete }) {
@@ -16,7 +18,14 @@ export function CategoryModal({ initial, categories, onSave, onClose, onDelete }
   const [limit, setLimit] = useState(initial.limit ?? "");
   const [color, setColor] = useState(initial.color || nextCategoryColor(categories, initial.name || ""));
 
-  const check = checkCategoryForm({ name, type, limit });
+  // An itemized category's items are its sub-categories.
+  const [savedItems] = useState(() => (isEdit ? categories.filter((c) => c.parentCategoryId === initial.id) : []));
+  const [mode, setMode] = useState(savedItems.length ? "items" : "bulk");
+  const [items, setItems] = useState(() => savedItems.map((c) => ({ id: c.id, name: c.name, amount: c.limit, date: c.date || "" })));
+  const itemized = type === "expense" && mode === "items";
+  const removingItems = savedItems.some((c) => !itemized || !items.some((it) => it.id === c.id));
+
+  const check = checkCategoryForm({ name, type, limit, mode, items });
   const canSave = check.valid;
 
   const submit = () => {
@@ -28,11 +37,11 @@ export function CategoryModal({ initial, categories, onSave, onClose, onDelete }
       limit: check.limit,
       color,
       planId: initial.planId ?? null,
-    });
+    }, check.items);
   };
 
   return (
-    <Modal title={isEdit ? "Edit category" : "Add category"} onClose={onClose}>
+    <Modal title={isEdit ? "Edit category" : "Add category"} onClose={onClose} wide={itemized}>
       <div className="modal-body">
         <div className="form-group">
           <label>Category name</label>
@@ -50,9 +59,35 @@ export function CategoryModal({ initial, categories, onSave, onClose, onDelete }
         </div>
         {type === "expense" && (
           <div className="form-group">
+            <label>Budget type</label>
+            <div className="seg">
+              <button type="button" className={`seg-btn ${!itemized ? "active" : ""}`} onClick={() => setMode("bulk")}>Bulk</button>
+              <button type="button" className={`seg-btn ${itemized ? "active" : ""}`} onClick={() => setMode("items")}>Itemized</button>
+            </div>
+          </div>
+        )}
+        {type === "expense" && !itemized && (
+          <div className="form-group">
             <label>Monthly budget limit</label>
             <input type="number" min="0" step="1" className="input mono" placeholder="0.00" value={limit} onChange={(e) => setLimit(e.target.value)} onWheel={blurOnWheel} />
           </div>
+        )}
+        {itemized && (
+          <div className="form-group">
+            <label>Expenses</label>
+            <LineItemsEditor
+              items={items}
+              onChange={setItems}
+              withDate
+              namePlaceholder="Expense (e.g. Netflix)"
+              addLabel="Add expense"
+              removeLabel="Remove expense item"
+              summary={<div className="budget-cat-subtotal muted">Monthly budget limit: {fmt(check.valid ? check.limit : lineItemsTotal(items))}</div>}
+            />
+          </div>
+        )}
+        {removingItems && (
+          <p className="settings-desc">Transactions filed under a removed expense will move to {name.trim() || "this category"}.</p>
         )}
         <FormHint check={check} />
       </div>
