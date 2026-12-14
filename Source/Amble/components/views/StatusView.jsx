@@ -439,7 +439,7 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
         </div>
         {activeBudget && budgetCats.length > 0 ? (
           <table className="table full">
-            <thead><tr><th>Name</th><th className="col-center">Spent</th><th className="col-center">Budgeted</th><th className="col-center">Remaining</th></tr></thead>
+            <thead><tr><th><span className="name-cell"><ExpandSlot />Name</span></th><th className="col-center">Spent</th><th className="col-center">Budgeted</th><th className="col-center">Remaining</th></tr></thead>
             <tbody>{renderBudgetCategoryRows(budgetCats)}</tbody>
           </table>
         ) : (
@@ -457,7 +457,7 @@ export function StatusView({ categories, transactions, onAdd, onEdit, onDelete, 
           <button className="btn btn-ghost btn-sm" onClick={onAdd}><Plus size={14} /> Add category</button>
         </div>
         <table className="table full">
-          <thead><tr><th>Name</th><th>Type</th><th className="col-center">Spent</th><th className="col-center">Budgeted</th><th className="col-center">Remaining</th><th></th></tr></thead>
+          <thead><tr><th><span className="name-cell"><ExpandSlot />Name</span></th><th>Type</th><th className="col-center">Spent</th><th className="col-center">Budgeted</th><th className="col-center">Remaining</th><th></th></tr></thead>
           <tbody>
             {generalExpenseCats.length + incomeCats.length === 0 ? (
               <tr><td colSpan="6"><p className="settings-desc budget-cats-empty">No general categories yet. Add one above, or from a budget's category list.</p></td></tr>
@@ -573,7 +573,7 @@ function GeneralCategoryRow({ category: c, categories, transactions, budgets, on
             <td className="budget-cat-item-name-cell">
               <span className="legend-dot" style={{ background: it.color || c.color, marginRight: 8 }} />
               {it.name}
-              {isValidDateStr(it.date) && <span className="tx-item-count">{fmtDate(it.date)}</span>}
+              {isValidDateStr(it.date) && <span className="sub-row-date">{fmtDate(it.date)}</span>}
             </td>
             <td />
             <td className="amount col-center">{fmt(itSpent)}</td>

@@ -19,7 +19,7 @@ export function BudgetCategoryTable({ categories: budgetCategories, transactions
     <table className="table budget-cat-table">
       <thead>
         <tr>
-          <th>Name</th>
+          <th><span className="name-cell"><ExpandSlot />Name</span></th>
           <th>Date</th>
           <th className="col-center">Spent</th>
           <th className="col-center">Budgeted</th>

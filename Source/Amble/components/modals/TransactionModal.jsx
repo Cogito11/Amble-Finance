@@ -30,11 +30,8 @@ export function TransactionModal({ initial, accounts, categories, budgets, trans
   const [toAccountId, setToAccountId] = useState(initial.toAccountId || "");
   const [categoryId, setCategoryId] = useState(initial.categoryId || "");
   const [notes, setNotes] = useState(initial.notes || "");
-  // Optional line items (what was actually bought). Opened from the list's itemize button, start with a blank row.
-  const [items, setItems] = useState(() => {
-    if (initial.items && initial.items.length) return initial.items.map((it) => ({ ...it }));
-    return initial.startItemizing ? [{ id: uid(), name: "", amount: "" }] : [];
-  });
+  // Optional line items (what was actually bought).
+  const [items, setItems] = useState(() => (initial.items || []).map((it) => ({ ...it })));
   // Tracks whether the user has manually typed into the description box - either just now,
   // or already (editing a transaction that already has a description). Once true, category
   // changes stop touching the description entirely; only our own autofill leaves it false.

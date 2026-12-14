@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import {
-  Receipt, Trash2, ArrowRightLeft, Search, ListFilter, X, AlertCircle, ListPlus
+  Receipt, Trash2, ArrowRightLeft, Search, ListFilter, X, AlertCircle
 } from "lucide-react";
 import { EmptyState } from "../common/EmptyState";
 import { ExpandSlot } from "../common/ExpandSlot";
@@ -85,7 +85,7 @@ const DEFAULT_FILTERS = {
 // transaction is its own row followed by one row per line item; the windowing
 // code treats that whole group as one (tall) row.
 // `hidden` (the Hide amounts setting) is not read inside the row; it is a prop only so a memoised row redraws when it changes.
-const TransactionRow = React.memo(function TransactionRow({ t, categoryMap, accountMap, expanded, onToggle, onEdit, onItemize, onDelete, hidden }) { // eslint-disable-line no-unused-vars
+const TransactionRow = React.memo(function TransactionRow({ t, categoryMap, accountMap, expanded, onToggle, onEdit, onDelete, hidden }) { // eslint-disable-line no-unused-vars
   const category = categoryMap.get(t.categoryId);
   const accountName = accountMap.get(t.accountId)?.name || "—";
   const toAccountName = accountMap.get(t.toAccountId)?.name || "—";
@@ -112,10 +112,7 @@ const TransactionRow = React.memo(function TransactionRow({ t, categoryMap, acco
       <td>
         <span className="name-cell">
           <ExpandSlot expandable={itemized} expanded={open} onToggle={() => onToggle(t.id)} label={`${open ? "Hide" : "Show"} items in ${t.description || "this transaction"}`} />
-          <span>
-            {t.description || "—"}
-            {itemized && <span className="tx-item-count">{items.length} item{items.length === 1 ? "" : "s"}</span>}
-          </span>
+          <span>{t.description || "—"}</span>
         </span>
       </td>
       <td>
@@ -130,7 +127,6 @@ const TransactionRow = React.memo(function TransactionRow({ t, categoryMap, acco
       <td className={`amount ${t.type === "income" ? "tone-teal" : t.type === "expense" ? "tone-rust" : ""}`}>{t.type === "income" ? "+" : t.type === "expense" ? "−" : ""}{fmt(t.amount)}</td>
       <td className="row-actions-cell">
         <div className="row-actions">
-          <button className="icon-btn" onClick={(e) => { e.stopPropagation(); onItemize(t); }} aria-label={itemized ? "Edit items" : "Itemize transaction"} title={itemized ? "Edit items" : "Itemize transaction"}><ListPlus size={14} /></button>
           <button className="icon-btn" onClick={(e) => { e.stopPropagation(); onDelete(t.id); }} aria-label="Delete transaction" title="Delete transaction"><Trash2 size={14} /></button>
         </div>
       </td>
@@ -169,7 +165,7 @@ function SpacerRow({ height }) {
 }
 
 /* ---------------------------------- transactions view ---------------------------------- */
-export function TransactionsView({ accounts, categories, transactions, onEdit, onItemize, onAdd, onDelete, searchInputRef }) {
+export function TransactionsView({ accounts, categories, transactions, onEdit, onAdd, onDelete, searchInputRef }) {
   const [search, setSearch] = useState("");
   // The raw `search` state updates on every keystroke so the input itself
   // stays responsive, but the expensive filter/sort pass below only reacts to
@@ -535,7 +531,6 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
 
   const handleEdit = useCallback((t) => onEdit(t), [onEdit]);
   const handleDelete = useCallback((id) => onDelete(id), [onDelete]);
-  const handleItemize = useCallback((t) => onItemize(t), [onItemize]);
 
   // A click anywhere outside the open filter's own trigger/menu closes it.
   useEffect(() => {
@@ -583,7 +578,7 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
                   <label>From</label><input className="input" type="date" value={filters.dateFrom} onChange={(event) => updateFilter({ dateFrom: event.target.value })} />
                   <label>To</label><input className="input" type="date" value={filters.dateTo} onChange={(event) => updateFilter({ dateTo: event.target.value })} />
                 </ColumnFilter></div></th>
-                <th><div className="tx-column-heading">Description<ColumnFilter label="Description" active={isColumnFiltered.description} open={openFilter === "description"} onToggle={() => setOpenFilter(openFilter === "description" ? null : "description")} onClear={() => clearFilter("description")}>
+                <th><div className="tx-column-heading"><ExpandSlot />Description<ColumnFilter label="Description" active={isColumnFiltered.description} open={openFilter === "description"} onToggle={() => setOpenFilter(openFilter === "description" ? null : "description")} onClear={() => clearFilter("description")}>
                   <label>Sort</label><select className="select" value={sortValue("description")} onChange={(event) => setColumnSort("description", event.target.value)}><option value="asc">A to Z</option><option value="desc">Z to A</option></select>
                   <label>Contains</label><input className="input" value={filters.description} placeholder="Search description" onChange={(event) => updateFilter({ description: event.target.value })} />
                 </ColumnFilter></div></th>
@@ -625,7 +620,6 @@ export function TransactionsView({ accounts, categories, transactions, onEdit, o
                       expanded={expandedIds.has(t.id)}
                       onToggle={toggleExpanded}
                       onEdit={handleEdit}
-                      onItemize={handleItemize}
                       onDelete={handleDelete}
                       hidden={areAmountsHidden()}
                     />
