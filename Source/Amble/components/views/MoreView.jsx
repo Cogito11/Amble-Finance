@@ -15,11 +15,11 @@ const PATCH_NOTES = [
   {
     version: "1.7.9",
     items: [
-      "**General categories** can now be itemized like budget categories. Choose **Itemized** when adding or editing one, then list its expenses; each can be picked on a transaction, and the arrow on the **Status** page shows them.",
-      "**Transactions** can now be itemized, for example to list everything bought in one big shop. Open a transaction and choose **Itemize**, then use the arrow beside its name to see the items. The transaction's amount stays what you paid; anything not listed is shown as **Not itemized**.",
-      "Transaction search now also finds item names.",
+      "**General categories** can now be itemized like budget categories. Choose **Itemized** when adding or editing one and they will show an arrow on the **Status** page to view their sub expenses.",
+      "**Transactions** can now be itemized, for example to list everything bought in one big purchase. Open a transaction and choose **Itemize**, then use the arrow beside its name to see the items.",
       "Names in the transaction and category lists now line up whether or not a row can be expanded.",
-      "Deleting a category now also deletes its expenses, and editing an older transaction no longer moves it to a category's first expense.",
+      "Fixed an issue related to editing a transaction after its category had been converted to an itemized category.",
+      "Fixed an issue where hitting enter while focused on a transactions delete button would not delete.",
     ],
   },
   {
