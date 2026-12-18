@@ -132,14 +132,13 @@ export function TempAccountModal({ initial, onSave, onClose, onDelete, onToggleS
                 <input type="date" className="input" aria-label={`${copy.addLabel} date`} value={usageDate} onChange={(e) => setUsageDate(e.target.value)} />
                 <button type="button" className="btn btn-ghost" disabled={!entry.valid} onClick={addUsage}><Plus size={14} /> {copy.addButton}</button>
               </div>
-              {overLeft ? <div className="tool-note tone-rust">{entry.hint}</div> : <div className="tool-note">Takes it off the amount above. Press Save to keep it.</div>}
+              {overLeft && <div className="tool-note tone-rust">{entry.hint}</div>}
             </div>
           </>
         )}
         <div className="form-group">
           <label>Original amount <span className="muted">· optional</span></label>
           <input type="number" min="0" step="0.01" className="input mono" placeholder={check.valid ? String(check.amount) : "0.00"} value={originalInput} onChange={(e) => setOriginalInput(e.target.value)} onWheel={blurOnWheel} />
-          <div className="tool-note">What it started at, for the progress bar. Blank uses the amount above.</div>
         </div>
         <div className="form-group">
           <label>Notes <span className="muted">· optional</span></label>
