@@ -131,6 +131,26 @@ export function checkGoalForm({ name, targetAmount, trackingMode, accountId, man
   return ok({ targetAmount: target.value, manualAmount: manual });
 }
 
+// A temporary account (gift card, IOU...). Only the name and amount are required; the amount may be 0 (a card that
+// has been used up). `originalInput` is optional: blank means "the same as the amount".
+export function checkTempAccountForm({ name, amount, originalInput, dueDate }) {
+  if (!String(name || "").trim()) return empty("Enter a name.");
+  const amt = checkMoney(amount, NON_NEGATIVE);
+  if (amt.problem) return amt.problem;
+  let original = null;
+  if (String(originalInput ?? "").trim() !== "") {
+    const o = checkMoney(originalInput, NON_NEGATIVE);
+    if (o.problem) return invalid(`Original amount: ${o.problem.hint}`);
+    original = o.value;
+  }
+  const dateIssue = dateProblem(dueDate, { required: false });
+  if (dateIssue) return dateIssue;
+  return ok({ amount: amt.value, original });
+}
+
+// The "subtract" box on a temporary account: a positive amount to take off what is left.
+export const parseSubtraction = (text) => checkMoneyInput(text, POSITIVE).value;
+
 // Category form: the monthly limit is optional (blank = no limit); income categories have none.
 // An itemized expense category's limit is the sum of its items instead of a typed number.
 export function checkCategoryForm({ name, type, limit, mode, items = [] }) {

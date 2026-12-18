@@ -1,6 +1,7 @@
 import { isValidDateStr } from "../utils/dates";
 import { uid } from "../utils/misc";
 import { migrateAccountOrder } from "./accounts";
+import { TEMP_DIRECTIONS, TEMP_TYPES } from "./tempAccounts";
 import { defaultState, migrateBudgetOrder } from "./budgets";
 import { FREQUENCY_OPTIONS } from "./planning";
 
@@ -363,6 +364,33 @@ function validateGoal(g, { claimId, report }) {
   };
 }
 
+function validateTempAccount(t, { claimId, report }) {
+  const { id, changed } = claimId(t.id);
+  const amount = toFiniteNumber(t.amount);
+  if (amount === null || amount < 0) report.repair("temporary accounts", "temporary accounts with an unreadable amount were set to 0");
+  else if (typeof t.amount === "string") report.repair("temporary accounts", "amounts stored as text were converted to numbers");
+  const left = amount !== null && amount >= 0 ? amount : 0;
+  const type = TEMP_TYPES.includes(t.type) ? t.type : "other";
+  if (type !== t.type) report.repair("temporary accounts", "temporary accounts with an unknown type were set to other");
+  const original = toFiniteNumber(t.originalAmount);
+  return {
+    record: {
+      ...t,
+      id: changed ? id : t.id,
+      name: asText(t.name, "Untitled") || "Untitled",
+      type,
+      direction: type === "other" && TEMP_DIRECTIONS.includes(t.direction) ? t.direction : undefined,
+      amount: left,
+      originalAmount: original !== null && original >= left ? original : left,
+      dueDate: dateOrNull(t.dueDate),
+      settled: !!t.settled,
+      ...orderPatch(t),
+      ...textPatch(t, ["who", "notes"]),
+      ...stringOrAbsent(t, ["dateCreated"]),
+    },
+  };
+}
+
 /* ---------------------------------- the entry point ---------------------------------- */
 
 // Validates and repairs a whole saved-state object (already JSON-parsed).
@@ -384,6 +412,7 @@ export function validateState(raw, { keepUnknown = true } = {}) {
     const plans = migrateBudgetOrder(validateList(raw.plans, "budgets", validateBudget, report));
     const bills = validateList(raw.bills, "bills", validateBill, report);
     const goals = validateList(raw.goals, "goals", validateGoal, report);
+    const tempAccounts = migrateAccountOrder(validateList(raw.tempAccounts, "temporary accounts", validateTempAccount, report));
 
     let currency = base.currency;
     if (typeof raw.currency === "string" && /^[A-Za-z]{3}$/.test(raw.currency.trim())) currency = raw.currency.trim().toUpperCase();
@@ -391,14 +420,14 @@ export function validateState(raw, { keepUnknown = true } = {}) {
 
     const state = {
       ...(keepUnknown ? raw : {}),
-      accounts, categories, transactions, plans, bills, goals,
+      accounts, categories, transactions, plans, bills, goals, tempAccounts,
       currency,
       lastBackupAt: typeof raw.lastBackupAt === "string" ? raw.lastBackupAt : null,
     };
     return {
       ok: true,
       state,
-      report: report.finish({ accounts: accounts.length, categories: categories.length, transactions: transactions.length, budgets: plans.length, bills: bills.length, goals: goals.length }),
+      report: report.finish({ accounts: accounts.length, categories: categories.length, transactions: transactions.length, budgets: plans.length, bills: bills.length, goals: goals.length, tempAccounts: tempAccounts.length }),
     };
   } catch (error) {
     // Defence in depth: the rules above shouldn't throw, but if some shape slips through, report it

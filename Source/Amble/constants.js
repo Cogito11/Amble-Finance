@@ -1,5 +1,5 @@
 import {
-  LayoutDashboard, Receipt, Wallet, Target, PiggyBank, CreditCard, Landmark, Moon, Sun, ClipboardList, Repeat, Sliders, Database, Info, Activity, Monitor, Calculator, TrendingUp, ShieldCheck, TrendingDown, Percent, BarChart3, CalendarClock, FileText
+  LayoutDashboard, Receipt, Wallet, Target, PiggyBank, CreditCard, Landmark, Moon, Sun, ClipboardList, Repeat, Sliders, Database, Info, Activity, Monitor, Calculator, TrendingUp, ShieldCheck, TrendingDown, Percent, BarChart3, CalendarClock, FileText, Gift, HandCoins, Handshake, Shapes
 } from "lucide-react";
 import { version as appVersion } from "../package.json";
 
@@ -57,6 +57,24 @@ export const ACCOUNT_LABELS = {
   credit: "Credit Card",
   loan: "Loan",
 };
+
+// Temporary accounts (gift cards, IOUs...): see state/tempAccounts.js.
+export const TEMP_ACCOUNT_ICONS = {
+  giftcard: Gift,
+  owed: HandCoins,
+  owe: Handshake,
+  other: Shapes,
+};
+
+export const TEMP_ACCOUNT_LABELS = {
+  giftcard: "Gift card",
+  owed: "Owed to me",
+  owe: "I owe",
+  other: "Other",
+};
+
+// The colour each way the money runs gets, so a glance tells you which is which.
+export const TEMP_DIRECTION_TONES = { hold: "brass", owed: "teal", owe: "rust" };
 
 export const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },

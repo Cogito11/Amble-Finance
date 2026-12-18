@@ -271,6 +271,38 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 
 .acc-action-btn { width:100%; justify-content:center; }
 
+/* temporary accounts: the section under the real accounts */
+.acc-view .empty-state { padding:40px 20px; }
+.tmp-section { margin-top:34px; padding-top:22px; border-top:1px solid var(--border); }
+.tmp-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:14px; }
+.tmp-title { font-family:'Fraunces Variable',serif; font-weight:600; font-size:17px; margin:0; }
+.tmp-desc { font-size:12.5px; line-height:1.5; margin:4px 0 0; max-width:520px; }
+.tmp-head-actions { display:flex; gap:8px; align-items:center; }
+.tmp-summary { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:16px; }
+.tmp-tile { background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:11px 14px; }
+.tmp-tile-label { font-size:11.5px; color:var(--text-faint); text-transform:uppercase; letter-spacing:0.04em; }
+.tmp-tile-value { font-family:'JetBrains Mono Variable',monospace; font-size:18px; font-weight:600; margin-top:2px; }
+.tmp-tile-note { font-size:11px; margin-top:1px; }
+.tmp-card .acc-type { margin-bottom:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-transform:none; letter-spacing:0; font-size:12.5px; }
+.tmp-card .acc-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tmp-card .pill { font-size:11px; padding:2px 8px; }
+.tmp-card-settled { opacity:0.6; border-style:dashed; }
+.tmp-card-settled:hover { opacity:0.9; }
+.tone-muted-amount { color:var(--text-faint); }
+.tmp-pill-settled { color:var(--teal); border-color:var(--teal); }
+.tmp-progress { margin-top:10px; }
+.tmp-bar { background:var(--surface-2); border:1px solid var(--border); border-radius:8px; height:8px; overflow:hidden; }
+.tmp-bar-fill { height:100%; border-radius:8px; min-width:0; transition: width .3s ease; }
+.tmp-progress-text { font-size:11.5px; margin-top:5px; }
+.tmp-date { font-size:11.5px; margin-top:8px; font-weight:500; }
+.tmp-date-muted { color:var(--text-faint); font-weight:400; }
+.tmp-date-amber { color:var(--amber); }
+.tmp-date-rust { color:var(--rust); }
+.tmp-empty { display:flex; align-items:center; gap:6px; font-size:12.5px; margin:12px 0 0; }
+.tmp-subtract { display:flex; gap:8px; }
+.seg-btn.tmp-type-btn { text-transform:none; white-space:nowrap; padding:7px 4px; gap:5px; }
+.tmp-subtract .input { flex:1; min-width:0; }
+
 .closed-acc-list { display:flex; flex-direction:column; gap:10px; }
 .closed-acc-card { background: var(--surface); border:1px solid var(--border); border-radius:12px; padding:14px 16px; display:flex; flex-direction:column; gap:12px; cursor:pointer; transition: border-color .15s; }
 .closed-acc-card:hover { border-color: var(--brass); }

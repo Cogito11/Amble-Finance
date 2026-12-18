@@ -21,7 +21,7 @@
 // A few invariants that a field-by-field merge could break are repaired afterwards (only one active budget,
 // no "paid" marks pointing at transactions that no longer exist).
 
-const COLLECTIONS = ["accounts", "categories", "transactions", "plans", "bills", "goals"];
+const COLLECTIONS = ["accounts", "categories", "transactions", "plans", "bills", "goals", "tempAccounts"];
 
 const isPlain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 

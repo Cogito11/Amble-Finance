@@ -17,6 +17,7 @@ import { SidebarSettingsModal } from "./components/modals/SidebarSettingsModal";
 import { StatusSettingsModal } from "./components/modals/StatusSettingsModal";
 import { BillModal } from "./components/modals/BillModal";
 import { GoalModal } from "./components/modals/GoalModal";
+import { TempAccountModal } from "./components/modals/TempAccountModal";
 import { AccountsView } from "./components/views/AccountsView";
 import { StatusView } from "./components/views/StatusView";
 import { Dashboard } from "./components/views/Dashboard";
@@ -25,6 +26,7 @@ import { TransactionsView } from "./components/views/TransactionsView";
 import { PlanView } from "./components/views/PlanView";
 import { DYNAMIC_KEY, HIDE_AMOUNTS_KEY, NAV_ITEMS, SIDEBAR_KEY, STATUS_KEY, STATUS_SECTIONS, STORAGE_KEY, THEME_KEY, VIEW_TITLES, WIDGETS_KEY, defaultStatusPrefs, defaultWidgetPrefs } from "./constants";
 import { computeBalances, nextTopAccountOrder, sortedAccountsList } from "./state/accounts";
+import { nextTopTempOrder, sortedTempAccounts, withAutoSettle } from "./state/tempAccounts";
 import { clearRemovedCategoryRefs, recolorCategoryAndChildren, refreshCategoryColors as redistributeCategoryColors, saveGeneralCategory, syncBudgetCategories } from "./state/categories";
 import { defaultState, nextTopBudgetOrder, rolloverDueBudgets, sortedBudgetsList } from "./state/budgets";
 import { accountTotals, netForMonth } from "./state/totals";
@@ -210,6 +212,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
   const [budgetModal, setBudgetModal] = useState(null);
   const [billModal, setBillModal] = useState(null);
   const [goalModal, setGoalModal] = useState(null);
+  const [tempModal, setTempModal] = useState(null);
   // Set when a transaction is opened from a Plan bill occurrence ("Create a new
   // transaction for this") so saveTransaction below knows to also link the
   // resulting transaction id back onto that bill's occurrence once it's saved.
@@ -466,7 +469,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
   // top or fire an action the visible modal doesn't expect.
   const anyOverlayOpen =
     txModal !== null || accModal !== null || catModal !== null || budgetModal !== null ||
-    billModal !== null || goalModal !== null ||
+    billModal !== null || goalModal !== null || tempModal !== null ||
     widgetModalOpen || sidebarModalOpen || statusModalOpen || closedAccountsOpen || !!confirmDialog || shortcutsOpen;
 
   // Keyboard shortcuts. The listeners are attached ONCE (per load) and read everything they need from
@@ -479,7 +482,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
     // Everything here is only touched once data has loaded (before that, parts of this component below the
     // loading screen - like exportTransactionsCSV - don't exist yet).
     keyboardRef.current = loaded && state ? {
-      view, txModal, accModal, catModal, budgetModal, billModal, goalModal, widgetModalOpen, sidebarModalOpen, statusModalOpen,
+      view, txModal, accModal, catModal, budgetModal, billModal, goalModal, tempModal, widgetModalOpen, sidebarModalOpen, statusModalOpen,
       closedAccountsOpen, confirmDialog, shortcutsOpen, darkMode, anyOverlayOpen, sidebarPrefs, state, exportTransactionsCSV,
     } : null;
   });
@@ -506,6 +509,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
         if (c.budgetModal !== null) { setBudgetModal(null); return; }
         if (c.billModal !== null) { setBillModal(null); return; }
         if (c.goalModal !== null) { setGoalModal(null); return; }
+        if (c.tempModal !== null) { setTempModal(null); return; }
         return;
       }
 
@@ -601,11 +605,11 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
   // Used when a dialog crashes: closes everything so the app is usable again.
   const closeAllModals = () => {
     setTxModal(null); setPendingBillLink(null); setAccModal(null); setAccError(""); setCatModal(null);
-    setBudgetModal(null); setBillModal(null); setGoalModal(null); setClosedAccountsOpen(false); setConfirmDialog(null);
+    setBudgetModal(null); setBillModal(null); setGoalModal(null); setTempModal(null); setClosedAccountsOpen(false); setConfirmDialog(null);
     setWidgetModalOpen(false); setSidebarModalOpen(false); setShortcutsOpen(false); setStatusModalOpen(false);
   };
   const openModalCount =
-    [txModal, accModal, catModal, budgetModal, billModal, goalModal, confirmDialog].filter((m) => m !== null && m !== undefined && m !== false).length +
+    [txModal, accModal, catModal, budgetModal, billModal, goalModal, tempModal, confirmDialog].filter((m) => m !== null && m !== undefined && m !== false).length +
     [closedAccountsOpen, widgetModalOpen, sidebarModalOpen, shortcutsOpen, statusModalOpen].filter(Boolean).length;
 
   // Saved data that couldn't be read: show the recovery screen rather than starting empty (which
@@ -722,6 +726,48 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
       title: "Delete account?",
       message: `This will permanently delete “${a?.name || "this account"}”. This can't be undone.`,
       onConfirm: () => { deleteAccount(id); setConfirmDialog(null); },
+    });
+  };
+
+  /* ---------------------------------- temporary accounts ---------------------------------- */
+  // Gift cards, IOUs and the like. They live in their own list and never touch balances or net worth.
+  const saveTempAccount = (t) => {
+    setState((s) => {
+      const list = s.tempAccounts || [];
+      const previous = list.find((x) => x.id === t.id);
+      // A new one goes to the top; reaching 0 settles it (see withAutoSettle).
+      const toSave = withAutoSettle(previous, typeof t.order === "number" ? t : { ...t, order: nextTopTempOrder(list) });
+      return { ...s, tempAccounts: previous ? list.map((x) => (x.id === t.id ? toSave : x)) : [...list, toSave] };
+    });
+    setTempModal(null);
+  };
+  const reorderTempAccount = (draggedId, targetId) => {
+    setState((s) => {
+      const displayList = sortedTempAccounts(s.tempAccounts || []);
+      const fromIndex = displayList.findIndex((t) => t.id === draggedId);
+      const toIndex = displayList.findIndex((t) => t.id === targetId);
+      if (fromIndex < 0 || toIndex < 0) return s;
+      const reordered = [...displayList];
+      const [moved] = reordered.splice(fromIndex, 1);
+      reordered.splice(toIndex, 0, moved);
+      const orderById = new Map(reordered.map((t, i) => [t.id, i]));
+      return { ...s, tempAccounts: (s.tempAccounts || []).map((t) => ({ ...t, order: orderById.get(t.id) })) };
+    });
+  };
+  const toggleTempSettled = (id) => {
+    setState((s) => ({ ...s, tempAccounts: (s.tempAccounts || []).map((t) => (t.id === id ? { ...t, settled: !t.settled } : t)) }));
+    setTempModal(null);
+  };
+  const deleteTempAccount = (id) => {
+    setState((s) => ({ ...s, tempAccounts: (s.tempAccounts || []).filter((t) => t.id !== id) }));
+    setTempModal(null);
+  };
+  const requestDeleteTempAccount = (id) => {
+    const t = (state.tempAccounts || []).find((x) => x.id === id);
+    setConfirmDialog({
+      title: "Delete temporary account?",
+      message: `This will permanently delete “${t?.name || "this temporary account"}”. This can't be undone.`,
+      onConfirm: () => { deleteTempAccount(id); setConfirmDialog(null); },
     });
   };
 
@@ -1028,11 +1074,11 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
     const parsed = parseBackupText(text);
     if (!parsed.ok) return failedDialog(`${noun} failed`, parsed.error);
     const { counts } = parsed.report;
-    const contents = `${plural(counts.accounts, "account")}, ${plural(counts.transactions, "transaction")}, ${plural(counts.budgets, "budget")}, ${plural(counts.bills, "bill")} and ${plural(counts.goals, "goal")}`;
+    const contents = `${plural(counts.accounts, "account")}, ${plural(counts.transactions, "transaction")}, ${plural(counts.budgets, "budget")}, ${plural(counts.bills, "bill")}, ${plural(counts.goals, "goal")} and ${plural(counts.tempAccounts || 0, "temporary account")}`;
     const issues = describeReport(parsed.report);
     setConfirmDialog({
       title,
-      message: `${label} contains ${contents}.${issues ? ` While checking it, Amble ${issues} (records that couldn't be read are saved so you can export them later).` : ""} ${noun === "Restore" ? "Restoring" : "Importing"} will replace all current accounts, categories, transactions, budgets, bills, and goals. ${dataInfo ? "A backup of your current data is kept first." : "This can't be undone."}`,
+      message: `${label} contains ${contents}.${issues ? ` While checking it, Amble ${issues} (records that couldn't be read are saved so you can export them later).` : ""} ${noun === "Restore" ? "Restoring" : "Importing"} will replace all current accounts, categories, transactions, budgets, bills, goals, and temporary accounts. ${dataInfo ? "A backup of your current data is kept first." : "This can't be undone."}`,
       confirmLabel: noun === "Restore" ? "Restore & replace" : "Import & replace",
       onConfirm: async () => {
         setConfirmDialog(null);
@@ -1203,7 +1249,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
   const requestResetSampleData = () => {
     setConfirmDialog({
       title: "Reset sample/default data?",
-      message: "This will permanently delete all of your accounts, transactions, categories, budgets, bills, and goals, replacing them with Amble's starter data. Your appearance and currency preferences are kept. This can't be undone.",
+      message: "This will permanently delete all of your accounts, transactions, categories, budgets, bills, goals, and temporary accounts, replacing them with Amble's starter data. Your appearance and currency preferences are kept. This can't be undone.",
       confirmLabel: "Reset data",
       onConfirm: () => {
         snapshotFirst("before-reset");
@@ -1216,7 +1262,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
   const requestFactoryReset = () => {
     setConfirmDialog({
       title: "Factory reset application?",
-      message: "This will permanently erase everything, including all accounts, transactions, categories, budgets, bills, and goals, and reset your appearance and currency preferences, returning Amble to a fresh install. This can't be undone.",
+      message: "This will permanently erase everything, including all accounts, transactions, categories, budgets, bills, goals, and temporary accounts, and reset your appearance and currency preferences, returning Amble to a fresh install. This can't be undone.",
       confirmLabel: "Factory reset",
       onConfirm: () => {
         snapshotFirst("before-reset");
@@ -1408,7 +1454,7 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
               <TransactionsView accounts={state.accounts} categories={state.categories} transactions={state.transactions} onEdit={setTxModal} onAdd={() => setTxModal({})} onDelete={requestDeleteTransaction} searchInputRef={searchInputRef} />
             )}
             {effectiveView === "accounts" && (
-              <AccountsView accounts={state.accounts} balances={balances} onAdd={() => setAccModal({})} onEdit={setAccModal} onReorder={reorderAccount} onViewClosed={() => setClosedAccountsOpen(true)} />
+              <AccountsView accounts={state.accounts} balances={balances} onAdd={() => setAccModal({})} onEdit={setAccModal} onReorder={reorderAccount} onViewClosed={() => setClosedAccountsOpen(true)} tempAccounts={state.tempAccounts} onAddTemp={() => setTempModal({})} onEditTemp={setTempModal} onReorderTemp={reorderTempAccount} />
             )}
             {effectiveView === "status" && (
               <StatusView
@@ -1593,6 +1639,15 @@ export default function App({ saveDelayMs = SAVE_DELAY_MS } = {}) {
           onSave={saveGoal}
           onClose={() => setGoalModal(null)}
           onDelete={requestDeleteGoal}
+        />
+      )}
+      {tempModal !== null && (
+        <TempAccountModal
+          initial={tempModal}
+          onSave={saveTempAccount}
+          onClose={() => setTempModal(null)}
+          onDelete={requestDeleteTempAccount}
+          onToggleSettled={toggleTempSettled}
         />
       )}
       {widgetModalOpen && (

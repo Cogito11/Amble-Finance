@@ -7,13 +7,22 @@ import { ACCOUNT_ICONS, ACCOUNT_LABELS } from "../../constants";
 import { isDebtAccount, sortedAccountsList } from "../../state/accounts";
 import { fmt } from "../../utils/format";
 import { useDragReorder } from "../../hooks/useDragReorder";
+import { TempAccountsSection } from "./TempAccountsSection";
 
-export function AccountsView({ accounts, balances, onAdd, onEdit, onReorder, onViewClosed }) {
+export function AccountsView({ accounts, balances, onAdd, onEdit, onReorder, onViewClosed, tempAccounts = [], onAddTemp, onEditTemp, onReorderTemp }) {
   // Tracks which account card is being dragged, so the card under the cursor can be highlighted as a drop target.
   const drag = useDragReorder(onReorder);
 
+  // The temporary accounts sit below the real ones, and are there even before the first real account exists.
+  const tempSection = <TempAccountsSection tempAccounts={tempAccounts} onAdd={onAddTemp} onEdit={onEditTemp} onReorder={onReorderTemp} />;
+
   if (accounts.length === 0) {
-    return <EmptyState icon={Wallet} title="No accounts yet" message="Add a cash, bank, asset, credit card, or loan account to begin tracking balances." actionLabel="Add account" onAction={onAdd} />;
+    return (
+      <div className="acc-view">
+        <EmptyState icon={Wallet} title="No accounts yet" message="Add a cash, bank, asset, credit card, or loan account to begin tracking balances." actionLabel="Add account" onAction={onAdd} />
+        {tempSection}
+      </div>
+    );
   }
 
   // Closed accounts stay in state (so transactions tied to them still resolve
@@ -65,6 +74,7 @@ export function AccountsView({ accounts, balances, onAdd, onEdit, onReorder, onV
           <span>Add account</span>
         </button>
       </div>
+      {tempSection}
     </div>
   );
 }
