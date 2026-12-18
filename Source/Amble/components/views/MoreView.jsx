@@ -15,8 +15,8 @@ const PATCH_NOTES = [
   {
     version: "1.8.0",
     items: [
-      "Added **Temporary accounts** to the bottom of the **Accounts** page, a place to keep track of gift cards, money you're owed, money you owe, and anything else that doesn't belong in a real account.",
-      "Each one shows what's left, a progress bar, and when it expires or is due. Use **Subtract** to take off a purchase or a payment, and a record settles itself when it reaches zero. Settled ones can be shown again or reopened any time.",
+      "Added **Temporary accounts** to the bottom of the **Accounts** page, a place to keep track of gift cards, money you're owed, and money you owe.",
+      "Each one shows what's left, a progress bar, and when it expires or is due. Every purchase or payment is kept in a usage history with its date, and a record settles itself when it reaches zero. Settled ones can be shown again or reopened any time.",
       "Temporary accounts are kept separate, so they never change your account balances or net worth. They are included in backups, and old backups still import.",
     ],
   },

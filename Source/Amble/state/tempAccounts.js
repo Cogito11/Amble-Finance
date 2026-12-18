@@ -2,42 +2,48 @@ import { fromCents, roundMoney, toCents } from "../utils/money";
 import { nextTopAccountOrder, sortedAccountsList } from "./accounts";
 
 // Temporary accounts: a place to keep track of money that doesn't live in a real account - a gift card,
-// a friend who owes you lunch, an IOU you still have to pay, a refund that hasn't arrived yet.
+// a friend who owes you lunch, an IOU you still have to pay.
 //
 // They are deliberately NOT part of the ledger. They have no transactions, never touch an account balance,
 // and are left out of net worth, so a $25 coffee card can't distort the real numbers. They exist so the
 // person can see these things in one place and not lose track of them.
 //
-// Every record is { id, name, type, direction?, who, amount, originalAmount, dueDate, notes, settled, order, dateCreated }:
+// Every record is { id, name, type, who, amount, originalAmount, usage, dueDate, notes, settled, order, dateCreated }:
 //   amount          what is left right now (the gift card's balance, what is still owed)
 //   originalAmount  what it started at; only used for the progress bar (always >= amount)
+//   usage           every purchase or payment taken off it: [{ id, amount, date }]
 //   dueDate         optional: when a gift card expires, or when money is due or expected
 //   settled         finished with (used up, paid back); hidden from the main list but kept
 
-export const TEMP_TYPES = ["giftcard", "owed", "owe", "other"];
-export const TEMP_DIRECTIONS = ["hold", "owed", "owe"];
+export const TEMP_TYPES = ["giftcard", "owed", "owe"];
 
-// Which way the money runs, for the summary at the top of the section. "Other" lets the person choose.
+// Which way the money runs, for the summary at the top of the section.
 //   hold  - value you have and can spend (gift card)
 //   owed  - money coming to you
 //   owe   - money you have to pay
 export function tempDirection(t) {
-  if (t.type === "giftcard") return "hold";
   if (t.type === "owed") return "owed";
   if (t.type === "owe") return "owe";
-  return TEMP_DIRECTIONS.includes(t.direction) ? t.direction : "hold";
+  return "hold";
 }
 
 // The words each kind of record uses, so a gift card says "Expires" and a debt says "Due".
 export const TEMP_COPY = {
-  giftcard: { whoLabel: "Store or brand", whoPlaceholder: "e.g. Target, Amazon", namePlaceholder: "e.g. Birthday gift card", amountLabel: "Balance left", dateLabel: "Expires", dateVerb: "Expires", recordLabel: "Spend from the card", recordButton: "Subtract", settleLabel: "Mark as used up" },
-  owed: { whoLabel: "Who owes you", whoPlaceholder: "e.g. Sam", namePlaceholder: "e.g. Concert tickets", amountLabel: "Amount still owed to you", dateLabel: "Expected by", dateVerb: "Expected", recordLabel: "Payment received", recordButton: "Subtract", settleLabel: "Mark as paid back" },
-  owe: { whoLabel: "Who you owe", whoPlaceholder: "e.g. Jordan", namePlaceholder: "e.g. Borrowed for rent", amountLabel: "Amount you still owe", dateLabel: "Due", dateVerb: "Due", recordLabel: "Payment made", recordButton: "Subtract", settleLabel: "Mark as paid off" },
-  other: { whoLabel: "Where or who", whoPlaceholder: "e.g. Landlord, airline", namePlaceholder: "e.g. Security deposit", amountLabel: "Amount", dateLabel: "Due", dateVerb: "Due", recordLabel: "Reduce by", recordButton: "Subtract", settleLabel: "Mark as settled" },
+  giftcard: { whoLabel: "Store or brand", whoPlaceholder: "e.g. Target, Amazon", namePlaceholder: "e.g. Birthday gift card", amountLabel: "Balance left", dateLabel: "Expires", dateVerb: "Expires", usageTitle: "Usage history", usageEmpty: "No usage yet.", addLabel: "Add usage", addButton: "Add Usage", settleLabel: "Mark as used up" },
+  owed: { whoLabel: "Who owes you", whoPlaceholder: "e.g. Sam", namePlaceholder: "e.g. Concert tickets", amountLabel: "Amount still owed to you", dateLabel: "Expected by", dateVerb: "Expected", usageTitle: "Payments received", usageEmpty: "No payments yet.", addLabel: "Add a payment", addButton: "Add Payment", settleLabel: "Mark as paid back" },
+  owe: { whoLabel: "Who you owe", whoPlaceholder: "e.g. Jordan", namePlaceholder: "e.g. Borrowed for rent", amountLabel: "Amount you still owe", dateLabel: "Due", dateVerb: "Due", usageTitle: "Payments made", usageEmpty: "No payments yet.", addLabel: "Add a payment", addButton: "Add Payment", settleLabel: "Mark as paid off" },
 };
 
 export const sortedTempAccounts = sortedAccountsList;
 export const nextTopTempOrder = nextTopAccountOrder;
+
+// A record's usage, newest first (same-day entries: the one added last on top).
+export function sortedUsage(usage) {
+  return (usage || [])
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => (a.entry.date < b.entry.date ? 1 : a.entry.date > b.entry.date ? -1 : b.index - a.index))
+    .map(({ entry }) => entry);
+}
 
 // What the progress bar shows. Money you have drains as you spend it ("$30 of $50 left"); money that is owed fills
 // as it is paid back ("$20 of $50 paid back"). Returns null when there is no original amount to compare with.
@@ -70,7 +76,7 @@ export function tempDateStatus(t, today, formatDate) {
   const now = new Date(`${today}T00:00:00`);
   if (Number.isNaN(due.getTime()) || Number.isNaN(now.getTime())) return null;
   const days = Math.round((due - now) / DAY_MS);
-  const copy = TEMP_COPY[t.type] || TEMP_COPY.other;
+  const copy = TEMP_COPY[t.type] || TEMP_COPY.giftcard;
   const label = copy.dateLabel;
   const done = t.settled || toCents(t.amount) === 0;
   if (done) return { tone: "muted", text: `${label} ${formatDate(t.dueDate)}`, days };

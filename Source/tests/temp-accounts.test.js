@@ -1,27 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
-  nextTopTempOrder, resolveOriginal, sortedTempAccounts, tempDateStatus, tempDirection, tempProgress, tempProgressInfo, tempTotals, withAutoSettle,
+  nextTopTempOrder, resolveOriginal, sortedTempAccounts, sortedUsage, tempDateStatus, tempDirection, tempProgress, tempProgressInfo, tempTotals, withAutoSettle,
 } from "../Amble/state/tempAccounts";
-import { checkTempAccountForm, parseSubtraction } from "../Amble/state/inputs";
+import { checkTempAccountForm, checkUsageEntry } from "../Amble/state/inputs";
 import { validateState, parseBackupText } from "../Amble/state/validate";
 import { mergeStates } from "../Amble/state/merge";
 import { defaultState } from "../Amble/state/budgets";
 import { accountTotals } from "../Amble/state/totals";
 import { computeBalances } from "../Amble/state/accounts";
 
-const rec = (over = {}) => ({ id: "t1", name: "Card", type: "giftcard", who: "", amount: 50, originalAmount: 50, dueDate: null, settled: false, order: 0, ...over });
+const rec = (over = {}) => ({ id: "t1", name: "Card", type: "giftcard", who: "", amount: 50, originalAmount: 50, usage: [], dueDate: null, settled: false, order: 0, ...over });
 const fmtDate = (d) => `on ${d}`;
 
 describe("tempDirection", () => {
-  it("gift cards are money you hold, debts run the way they say, and Other uses its own setting", () => {
+  it("gift cards are money you hold, and debts run the way they say", () => {
     expect(tempDirection(rec())).toBe("hold");
     expect(tempDirection(rec({ type: "owed" }))).toBe("owed");
     expect(tempDirection(rec({ type: "owe" }))).toBe("owe");
-    expect(tempDirection(rec({ type: "other", direction: "owe" }))).toBe("owe");
-    expect(tempDirection(rec({ type: "other" }))).toBe("hold");
-    expect(tempDirection(rec({ type: "other", direction: "nonsense" }))).toBe("hold");
-    // a stray direction on a built-in type is ignored
-    expect(tempDirection(rec({ type: "owed", direction: "owe" }))).toBe("owed");
   });
 });
 
@@ -31,7 +26,7 @@ describe("tempTotals", () => {
       rec({ id: "a", amount: 0.1 }), rec({ id: "b", amount: 0.2 }),
       rec({ id: "c", type: "owed", amount: 10.05 }), rec({ id: "d", type: "owe", amount: 3 }),
       rec({ id: "e", type: "owe", amount: 99, settled: true }),
-      rec({ id: "f", type: "other", direction: "owed", amount: 1 }),
+      rec({ id: "f", type: "owed", amount: 1 }),
     ];
     const t = tempTotals(list);
     expect(t.hold).toBe(0.3); // not 0.30000000000000004
@@ -132,11 +127,37 @@ describe("checkTempAccountForm", () => {
     expect(checkTempAccountForm({ ...ok, dueDate: "2026-02-31" }).valid).toBe(false);
     expect(checkTempAccountForm({ ...ok, dueDate: "2026-12-31" }).valid).toBe(true);
   });
-  it("parseSubtraction takes only a positive amount", () => {
-    expect(parseSubtraction("12.5")).toBe(12.5);
-    expect(parseSubtraction("0")).toBeNull();
-    expect(parseSubtraction("-1")).toBeNull();
-    expect(parseSubtraction("")).toBeNull();
+});
+
+describe("checkUsageEntry", () => {
+  const ok = { amount: "12.5", date: "2026-12-15", left: 50 };
+  it("accepts a positive amount with a date, up to what is left", () => {
+    expect(checkUsageEntry(ok)).toMatchObject({ valid: true, amount: 12.5 });
+    expect(checkUsageEntry({ ...ok, amount: "50" }).valid).toBe(true); // spending it all is fine
+  });
+  it("isn't ready until there is an amount, and says nothing while it is blank", () => {
+    expect(checkUsageEntry({ ...ok, amount: "" })).toMatchObject({ valid: false, hint: "" });
+    expect(checkUsageEntry({ ...ok, amount: "0" }).valid).toBe(false);
+    expect(checkUsageEntry({ ...ok, amount: "-1" }).valid).toBe(false);
+    expect(checkUsageEntry({ ...ok, amount: "abc" }).valid).toBe(false);
+  });
+  it("needs a real date", () => {
+    expect(checkUsageEntry({ ...ok, date: "" })).toMatchObject({ valid: false, hint: "Choose a date." });
+    expect(checkUsageEntry({ ...ok, date: "2026-02-31" }).valid).toBe(false);
+  });
+  it("can't use more than what is left, down to the cent", () => {
+    expect(checkUsageEntry({ ...ok, amount: "50.01" })).toMatchObject({ valid: false, hint: "That's more than what's left." });
+    expect(checkUsageEntry({ ...ok, amount: "0.31", left: 0.3 }).valid).toBe(false);
+    expect(checkUsageEntry({ ...ok, amount: "0.3", left: 0.1 + 0.2 }).valid).toBe(true);
+  });
+});
+
+describe("sortedUsage", () => {
+  it("lists the newest date first, and for the same day the one added last", () => {
+    const u = [{ id: "a", amount: 1, date: "2026-12-01" }, { id: "b", amount: 1, date: "2026-12-10" }, { id: "c", amount: 1, date: "2026-12-10" }, { id: "d", amount: 1, date: "2026-11-30" }];
+    expect(sortedUsage(u).map((e) => e.id)).toEqual(["c", "b", "a", "d"]);
+    expect(u.map((e) => e.id)).toEqual(["a", "b", "c", "d"]); // the stored order is untouched
+    expect(sortedUsage(undefined)).toEqual([]);
   });
 });
 
@@ -154,7 +175,7 @@ describe("loading and importing temporary accounts", () => {
   });
 
   it("clean records pass through untouched", () => {
-    const list = [rec({ who: "Target", notes: "PIN 1234" }), rec({ id: "t2", type: "other", direction: "owe", order: 1 })];
+    const list = [rec({ who: "Target", notes: "PIN 1234", usage: [{ id: "u1", amount: 5, date: "2026-12-01" }] }), rec({ id: "t2", type: "owe", order: 1 })];
     const r = validateState(withTemps(list));
     expect(r.state.tempAccounts).toEqual(list);
     expect(r.report.repairedCount).toBe(0);
@@ -170,7 +191,7 @@ describe("loading and importing temporary accounts", () => {
     ]));
     const [a, b, c, d] = r.state.tempAccounts;
     expect(a).toMatchObject({ amount: 12.5, originalAmount: 20, type: "owed" });
-    expect(b).toMatchObject({ name: "5", type: "other", amount: 0, originalAmount: 0 });
+    expect(b).toMatchObject({ name: "5", type: "giftcard", amount: 0, originalAmount: 0 });
     expect(c).toMatchObject({ amount: 0, dueDate: null, settled: true, who: "" });
     expect(d.id).not.toBe("a");
     expect(r.state.tempAccounts.every((t) => typeof t.order === "number")).toBe(true);
@@ -178,10 +199,50 @@ describe("loading and importing temporary accounts", () => {
     expect(r.report.quarantinedCount).toBe(0);
   });
 
-  it("an original amount below what is left is raised to match, and a stray direction is dropped", () => {
-    const r = validateState(withTemps([rec({ amount: 80, originalAmount: 50, direction: "owe" })]));
+  it("an original amount below what is left is raised to match", () => {
+    const r = validateState(withTemps([rec({ amount: 80, originalAmount: 50 })]));
     expect(r.state.tempAccounts[0].originalAmount).toBe(80);
-    expect(r.state.tempAccounts[0].direction).toBeUndefined();
+  });
+
+  it("records saved with the short-lived Other type become the kind their direction said", () => {
+    const r = validateState(withTemps([
+      { ...rec({ id: "a" }), type: "other", direction: "owe" },
+      { ...rec({ id: "b" }), type: "other", direction: "owed" },
+      { ...rec({ id: "c" }), type: "other", direction: "hold" },
+      { ...rec({ id: "d" }), type: "other" },
+    ]));
+    expect(r.state.tempAccounts.map((t) => t.type)).toEqual(["owe", "owed", "giftcard", "owed"]);
+    expect(r.state.tempAccounts.every((t) => t.direction === undefined)).toBe(true);
+    expect(r.report.quarantinedCount).toBe(0);
+  });
+
+  it("older records with no usage list get an empty one", () => {
+    const old = rec();
+    delete old.usage;
+    expect(validateState(withTemps([old])).state.tempAccounts[0].usage).toEqual([]);
+  });
+
+  it("usage entries are kept, repaired where unambiguous, and set aside when unusable", () => {
+    const r = validateState(withTemps([rec({ usage: [
+      { id: "ok", amount: 5, date: "2026-12-01" },
+      { id: "text", amount: "7.5", date: "2026-12-02" },
+      { id: "nodate", amount: 1, date: "someday" },
+      { id: "ok", amount: 2, date: "2026-12-03" },
+      { id: "zero", amount: 0, date: "2026-12-04" },
+      "junk",
+      null,
+    ] })]));
+    const u = r.state.tempAccounts[0].usage;
+    expect(u.map((e) => e.amount)).toEqual([5, 7.5, 1, 2]);
+    expect(u[2].date).toBe("");
+    expect(new Set(u.map((e) => e.id)).size).toBe(4); // the duplicate id was replaced
+    expect(r.report.quarantinedCount).toBe(3);
+  });
+
+  it("a usage list that isn't a list is set aside whole", () => {
+    const r = validateState(withTemps([rec({ usage: "lots" })]));
+    expect(r.state.tempAccounts[0].usage).toEqual([]);
+    expect(r.report.quarantinedCount).toBe(1);
   });
 
   it("non-record entries are set aside, never discarded", () => {

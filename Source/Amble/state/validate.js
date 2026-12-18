@@ -1,7 +1,7 @@
 import { isValidDateStr } from "../utils/dates";
 import { uid } from "../utils/misc";
 import { migrateAccountOrder } from "./accounts";
-import { TEMP_DIRECTIONS, TEMP_TYPES } from "./tempAccounts";
+import { TEMP_TYPES } from "./tempAccounts";
 import { defaultState, migrateBudgetOrder } from "./budgets";
 import { FREQUENCY_OPTIONS } from "./planning";
 
@@ -364,14 +364,38 @@ function validateGoal(g, { claimId, report }) {
   };
 }
 
+// A temporary account's usage list ([{ id, amount, date }]). Entries that can't be used are set aside, not dropped.
+function cleanUsage(list, report) {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list)) { report.quarantine("temporary accounts", "a usage list wasn't a list", list); return []; }
+  const claim = makeIdClaimer(report, "temporary accounts");
+  const out = [];
+  for (const entry of list) {
+    if (!isRecord(entry)) { report.quarantine("temporary accounts", "a usage entry wasn't a record", entry); continue; }
+    const amount = toFiniteNumber(entry.amount);
+    if (amount === null || amount <= 0) { report.quarantine("temporary accounts", "a usage entry had no usable amount", entry); continue; }
+    if (!isValidDateStr(entry.date)) report.repair("temporary accounts", "usage entries with an unreadable date were left undated");
+    out.push({ ...entry, id: claim(entry.id).id, amount, date: isValidDateStr(entry.date) ? entry.date : "" });
+  }
+  return out;
+}
+
+// "Other" existed briefly (it was a gift card, a debt owed to you, or a debt you owe, depending on its direction);
+// anything else unknown becomes a gift card.
+function tempTypeOf(t) {
+  if (TEMP_TYPES.includes(t.type)) return t.type;
+  if (t.type === "other") return t.direction === "owe" ? "owe" : t.direction === "hold" ? "giftcard" : "owed";
+  return "giftcard";
+}
+
 function validateTempAccount(t, { claimId, report }) {
   const { id, changed } = claimId(t.id);
   const amount = toFiniteNumber(t.amount);
   if (amount === null || amount < 0) report.repair("temporary accounts", "temporary accounts with an unreadable amount were set to 0");
   else if (typeof t.amount === "string") report.repair("temporary accounts", "amounts stored as text were converted to numbers");
   const left = amount !== null && amount >= 0 ? amount : 0;
-  const type = TEMP_TYPES.includes(t.type) ? t.type : "other";
-  if (type !== t.type) report.repair("temporary accounts", "temporary accounts with an unknown type were set to other");
+  const type = tempTypeOf(t);
+  if (type !== t.type) report.repair("temporary accounts", "temporary accounts with an unknown type were converted");
   const original = toFiniteNumber(t.originalAmount);
   return {
     record: {
@@ -379,9 +403,10 @@ function validateTempAccount(t, { claimId, report }) {
       id: changed ? id : t.id,
       name: asText(t.name, "Untitled") || "Untitled",
       type,
-      direction: type === "other" && TEMP_DIRECTIONS.includes(t.direction) ? t.direction : undefined,
+      direction: undefined,
       amount: left,
       originalAmount: original !== null && original >= left ? original : left,
+      usage: cleanUsage(t.usage, report),
       dueDate: dateOrNull(t.dueDate),
       settled: !!t.settled,
       ...orderPatch(t),

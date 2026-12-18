@@ -10,7 +10,7 @@ import { AccountsView } from "../Amble/components/views/AccountsView";
 import { createFakeDisk, fakeStorage, legacyStorage } from "./helpers";
 
 const noop = () => {};
-const tmp = (over = {}) => ({ id: "t1", name: "Target card", type: "giftcard", who: "Target", amount: 32.5, originalAmount: 50, dueDate: null, settled: false, order: 0, ...over });
+const tmp = (over = {}) => ({ id: "t1", name: "Target card", type: "giftcard", who: "Target", amount: 32.5, originalAmount: 50, usage: [], dueDate: null, settled: false, order: 0, ...over });
 const saveButtonDisabled = (html) => /<button[^>]*disabled=""[^>]*>Save<\/button>/.test(html);
 
 describe("TempAccountModal", () => {
@@ -22,32 +22,52 @@ describe("TempAccountModal", () => {
     expect(html).toContain("Enter a name.");
     expect(saveButtonDisabled(html)).toBe(true);
     expect(html).not.toContain("Delete"); // nothing to delete yet
-    expect(html).not.toContain("Takes it off the amount above"); // nothing to subtract from yet
+    expect(html).not.toContain("Usage history"); // nothing to use yet
   });
 
   it("a complete record enables Save", () => {
     expect(saveButtonDisabled(modal({ name: "Card", amount: 10 }))).toBe(false);
   });
 
-  it("editing shows the record, the subtract box, Delete, and how to settle it", () => {
+  it("editing shows the record, its usage history, the add row, Delete, and how to settle it", () => {
     const html = modal(tmp());
     expect(html).toContain("Edit temporary account");
     expect(html).toContain('value="Target card"');
     expect(html).toContain('value="32.5"');
-    expect(html).toContain("Spend from the card");
+    expect(html).toContain("Usage history");
+    expect(html).toContain("No usage yet.");
+    expect(html).toContain("Add Usage");
     expect(html).toContain("Mark as used up");
     expect(html).toContain("Delete");
+    expect(html).not.toContain("Subtract");
+  });
+
+  it("the usage history sits above the add row, newest first", () => {
+    const html = modal(tmp({ usage: [{ id: "u1", amount: 5, date: "2026-12-01" }, { id: "u2", amount: 12.25, date: "2026-12-10" }] }));
+    expect(html.indexOf("Usage history")).toBeLessThan(html.indexOf("Add Usage"));
+    expect(html.indexOf("12.25")).toBeLessThan(html.indexOf("5.00"));
+    expect(html).not.toContain("No usage yet.");
+  });
+
+  it("the add row has an amount, a date that starts on today, and the button", () => {
+    const html = modal(tmp());
+    expect(html).toMatch(/aria-label="Add usage amount"/);
+    expect(html).toMatch(/aria-label="Add usage date"[^>]*type="date"|type="date"[^>]*aria-label="Add usage date"/);
+    expect(html).toContain(`value="${new Date().getFullYear()}-`);
   });
 
   it("each kind uses its own words", () => {
     expect(modal(tmp({ type: "owed" }))).toContain("Who owes you");
-    expect(modal(tmp({ type: "owe" }))).toContain("Payment made");
+    expect(modal(tmp({ type: "owed" }))).toContain("Payments received");
+    expect(modal(tmp({ type: "owe" }))).toContain("Payments made");
+    expect(modal(tmp({ type: "owe" }))).toContain("Add Payment");
     expect(modal(tmp({ type: "owe" }))).toContain("Mark as paid off");
   });
 
-  it("only Other asks which way the money runs", () => {
-    expect(modal(tmp())).not.toContain("Money owed to me");
-    expect(modal(tmp({ type: "other", direction: "owed" }))).toContain("Money owed to me");
+  it("there is no Other kind", () => {
+    const html = modal(tmp());
+    expect(html).not.toContain("Other");
+    expect(html).not.toContain("Money owed to me");
   });
 
   it("a settled record offers Reopen", () => {
@@ -63,6 +83,94 @@ describe("TempAccountModal", () => {
   });
 });
 
+describe("TempAccountModal: adding and removing usage", () => {
+  const open = (initial) => {
+    const onSave = vi.fn();
+    const r = TestRenderer.create(<TempAccountModal initial={initial} onSave={onSave} onClose={noop} onDelete={noop} onToggleSettled={noop} />);
+    const numberInputs = () => r.root.findAll((n) => n.type === "input" && n.props.type === "number");
+    const byLabel = (label) => r.root.findAll((n) => n.type === "input" && n.props["aria-label"] === label)[0];
+    const button = (label) => r.root.findAll((n) => n.type === "button" && textOf(n).includes(label))[0];
+    return {
+      r, onSave, button,
+      balance: () => numberInputs()[0].props.value,
+      type: (label, value) => act(() => { byLabel(label).props.onChange({ target: { value } }); }),
+      key: (label, key) => act(() => { byLabel(label).props.onKeyDown({ key, preventDefault() {} }); }),
+      text: () => textOf(r.root),
+    };
+  };
+  const textOf = (node) => (typeof node === "string" ? node : (node.children || []).map(textOf).join(""));
+
+  it("adding usage takes it off the balance, logs it with its date, and Save keeps both", () => {
+    const m = open(tmp());
+    expect(m.button("Add Usage").props.disabled).toBe(true); // nothing typed yet
+    m.type("Add usage amount", "12.25");
+    m.type("Add usage date", "2026-12-10");
+    expect(m.button("Add Usage").props.disabled).toBe(false);
+    act(() => { m.button("Add Usage").props.onClick(); });
+    expect(m.balance()).toBe("20.25");
+    expect(m.text()).toContain("−$12.25");
+    expect(m.text()).not.toContain("No usage yet.");
+    expect(m.button("Add Usage").props.disabled).toBe(true); // the amount box was cleared
+    act(() => { m.button("Save").props.onClick(); });
+    const saved = m.onSave.mock.calls[0][0];
+    expect(saved).toMatchObject({ amount: 20.25, originalAmount: 50 });
+    expect(saved.usage).toEqual([expect.objectContaining({ amount: 12.25, date: "2026-12-10" })]);
+  });
+
+  it("Enter in the amount box adds it too", () => {
+    const m = open(tmp());
+    m.type("Add usage amount", "2");
+    m.key("Add usage amount", "Enter");
+    expect(m.balance()).toBe("30.5");
+  });
+
+  it("won't take more than what is left, and says why", () => {
+    const m = open(tmp());
+    m.type("Add usage amount", "32.51");
+    expect(m.button("Add Usage").props.disabled).toBe(true);
+    expect(m.text()).toContain("That's more than what's left.");
+    m.type("Add usage amount", "32.50");
+    expect(m.button("Add Usage").props.disabled).toBe(false);
+    act(() => { m.button("Add Usage").props.onClick(); });
+    expect(m.balance()).toBe("0");
+    expect(m.text()).toContain("will be marked as settled when you save");
+  });
+
+  it("needs a date", () => {
+    const m = open(tmp());
+    m.type("Add usage amount", "5");
+    m.type("Add usage date", "");
+    expect(m.button("Add Usage").props.disabled).toBe(true);
+    expect(m.text()).toContain("Choose a date.");
+  });
+
+  it("removing an entry puts its amount back", () => {
+    const m = open(tmp({ amount: 20.25, usage: [{ id: "u1", amount: 12.25, date: "2026-12-10" }] }));
+    expect(m.text()).toContain("−$12.25");
+    act(() => { m.r.root.findAll((n) => n.type === "button" && /^Remove /.test(n.props["aria-label"] || ""))[0].props.onClick(); });
+    expect(m.balance()).toBe("32.5");
+    expect(m.text()).toContain("No usage yet.");
+    act(() => { m.button("Save").props.onClick(); });
+    expect(m.onSave.mock.calls[0][0]).toMatchObject({ amount: 32.5, usage: [] });
+  });
+
+  it("with no original amount set, the first usage fixes it at what the balance was", () => {
+    const m = open(tmp({ originalAmount: undefined }));
+    m.type("Add usage amount", "10");
+    act(() => { m.button("Add Usage").props.onClick(); });
+    act(() => { m.button("Save").props.onClick(); });
+    expect(m.onSave.mock.calls[0][0]).toMatchObject({ amount: 22.5, originalAmount: 32.5 });
+  });
+
+  it("a payment on a debt is logged the same way", () => {
+    const m = open(tmp({ type: "owed", amount: 100, originalAmount: 100 }));
+    m.type("Add a payment amount", "40");
+    act(() => { m.button("Add Payment").props.onClick(); });
+    act(() => { m.button("Save").props.onClick(); });
+    expect(m.onSave.mock.calls[0][0]).toMatchObject({ amount: 60, originalAmount: 100 });
+  });
+});
+
 describe("TempAccountsSection", () => {
   const section = (tempAccounts) => renderToStaticMarkup(<TempAccountsSection tempAccounts={tempAccounts} onAdd={noop} onEdit={noop} onReorder={noop} />);
 
@@ -70,11 +178,19 @@ describe("TempAccountsSection", () => {
     expect(section([])).toContain("don&#x27;t count toward your net worth");
   });
 
-  it("with nothing in it, invites the first one and shows no totals", () => {
+  it("with nothing in it, shows just the header and its Add button - no totals, no big add card, no hint", () => {
     const html = section([]);
-    expect(html).toContain("Add a temporary account");
+    expect(html).toContain("Temporary accounts");
+    expect(html).toContain("> Add</button>");
     expect(html).not.toContain("tmp-summary");
     expect(html).not.toContain("settled (");
+    expect(html).not.toContain("acc-add");
+    expect(html).not.toContain("Add a temporary account");
+    expect(html).not.toContain("Try a gift card");
+  });
+
+  it("never draws the dashed add card, even with records", () => {
+    expect(section([tmp()])).not.toContain("acc-add");
   });
 
   it("shows each record with its amount, who it is with, and progress", () => {

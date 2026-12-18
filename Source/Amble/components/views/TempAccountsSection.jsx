@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Plus, Layers } from "lucide-react";
+import { Plus } from "lucide-react";
 import { TEMP_ACCOUNT_ICONS, TEMP_ACCOUNT_LABELS, TEMP_DIRECTION_TONES } from "../../constants";
 import { sortedTempAccounts, tempDateStatus, tempDirection, tempProgressInfo, tempTotals } from "../../state/tempAccounts";
 import { todayStr } from "../../utils/dates";
@@ -14,7 +14,7 @@ const SUMMARY_TILES = [
 ];
 
 function TempCard({ item, today, drag }) {
-  const Icon = TEMP_ACCOUNT_ICONS[item.type] || TEMP_ACCOUNT_ICONS.other;
+  const Icon = TEMP_ACCOUNT_ICONS[item.type] || TEMP_ACCOUNT_ICONS.giftcard;
   const direction = tempDirection(item);
   const tone = TEMP_DIRECTION_TONES[direction];
   const progress = tempProgressInfo(item);
@@ -69,7 +69,7 @@ export function TempAccountsSection({ tempAccounts, onAdd, onEdit, onReorder }) 
       <div className="tmp-head">
         <div>
           <h3 id="tmp-title" className="tmp-title">Temporary accounts</h3>
-          <p className="tmp-desc muted">Gift cards, IOUs and anything else worth keeping an eye on. They're tracked separately, so they don't count toward your net worth or balances.</p>
+          <p className="tmp-desc muted">Gift cards, money you're owed and money you owe. They're tracked separately, so they don't count toward your net worth or balances.</p>
         </div>
         <div className="tmp-head-actions">
           {settled.length > 0 && (
@@ -93,6 +93,7 @@ export function TempAccountsSection({ tempAccounts, onAdd, onEdit, onReorder }) 
         </div>
       )}
 
+      {(open.length > 0 || (showSettled && settled.length > 0)) && (
       <div className="acc-grid">
         {open.map((item) => (
           <div
@@ -109,13 +110,7 @@ export function TempAccountsSection({ tempAccounts, onAdd, onEdit, onReorder }) 
             <TempCard item={item} today={today} />
           </div>
         ))}
-        <button className="acc-card acc-add" onClick={onAdd}>
-          <Plus size={22} />
-          <span>{open.length === 0 && settled.length === 0 ? "Add a temporary account" : "Add temporary account"}</span>
-        </button>
       </div>
-      {open.length === 0 && settled.length === 0 && (
-        <p className="tmp-empty muted"><Layers size={14} /> Try a gift card you haven't used up, money a friend owes you, or something you need to pay back.</p>
       )}
     </section>
   );

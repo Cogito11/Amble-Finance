@@ -148,8 +148,15 @@ export function checkTempAccountForm({ name, amount, originalInput, dueDate }) {
   return ok({ amount: amt.value, original });
 }
 
-// The "subtract" box on a temporary account: a positive amount to take off what is left.
-export const parseSubtraction = (text) => checkMoneyInput(text, POSITIVE).value;
+// The "add usage" row on a temporary account: an amount (positive, and no more than what is left) and a date.
+// Returns { valid, amount } - amount is null while the row isn't ready to add.
+export function checkUsageEntry({ amount, date, left }) {
+  const { value } = checkMoneyInput(amount, POSITIVE);
+  if (value === null) return { valid: false, amount: null, hint: "" };
+  if (!isValidDateStr(date)) return { valid: false, amount: null, hint: "Choose a date." };
+  if (toCents(value) > toCents(left ?? 0)) return { valid: false, amount: null, hint: "That's more than what's left." };
+  return { valid: true, amount: value, hint: "" };
+}
 
 // Category form: the monthly limit is optional (blank = no limit); income categories have none.
 // An itemized expense category's limit is the sum of its items instead of a typed number.

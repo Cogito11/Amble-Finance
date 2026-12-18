@@ -1,48 +1,53 @@
 import React, { useState } from "react";
-import { Trash2, CheckCheck, RotateCcw, Minus } from "lucide-react";
+import { Trash2, CheckCheck, RotateCcw, Plus, X } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { FormHint } from "../common/FormHint";
 import { TEMP_ACCOUNT_ICONS, TEMP_ACCOUNT_LABELS } from "../../constants";
-import { checkTempAccountForm, parseSubtraction } from "../../state/inputs";
-import { TEMP_COPY, TEMP_TYPES, resolveOriginal } from "../../state/tempAccounts";
+import { checkTempAccountForm, checkUsageEntry } from "../../state/inputs";
+import { TEMP_COPY, TEMP_TYPES, resolveOriginal, sortedUsage } from "../../state/tempAccounts";
+import { todayStr } from "../../utils/dates";
 import { blurOnWheel, uid } from "../../utils/misc";
 import { roundMoney } from "../../utils/money";
-import { fmt } from "../../utils/format";
-
-// Choices for an "Other" record, which has no built-in direction.
-const DIRECTION_CHOICES = [
-  { value: "hold", label: "Money I have" },
-  { value: "owed", label: "Money owed to me" },
-  { value: "owe", label: "Money I owe" },
-];
+import { fmt, fmtDate } from "../../utils/format";
 
 export function TempAccountModal({ initial, onSave, onClose, onDelete, onToggleSettled }) {
   const isEdit = !!initial.id;
   const settled = !!initial.settled;
   const [type, setType] = useState(initial.type || "giftcard");
-  const [direction, setDirection] = useState(initial.direction || "hold");
   const [name, setName] = useState(initial.name || "");
   const [who, setWho] = useState(initial.who || "");
   const [amount, setAmount] = useState(initial.amount ?? "");
   const [originalInput, setOriginalInput] = useState(initial.id ? (initial.originalAmount ?? "") : "");
   const [dueDate, setDueDate] = useState(initial.dueDate || "");
   const [notes, setNotes] = useState(initial.notes || "");
-  const [subtract, setSubtract] = useState("");
+  // Every purchase or payment so far. Adding or removing one here changes the amount above; Save keeps it.
+  const [usage, setUsage] = useState(initial.usage || []);
+  const [usageAmount, setUsageAmount] = useState("");
+  const [usageDate, setUsageDate] = useState(todayStr());
   const copy = TEMP_COPY[type];
 
   const check = checkTempAccountForm({ name, amount, originalInput, dueDate });
   const canSave = check.valid;
-  const subtractValue = parseSubtraction(subtract);
+  const left = check.valid ? check.amount : 0;
+  const entry = checkUsageEntry({ amount: usageAmount, date: usageDate, left });
+  const overLeft = String(usageAmount).trim() !== "" && entry.hint;
   const willSettle = isEdit && !settled && (initial.amount || 0) > 0 && check.valid && check.amount === 0;
 
-  // Takes a payment (or a purchase) off what is left, right in the form. Nothing is saved until Save is pressed.
-  const applySubtract = () => {
-    if (subtractValue === null) return;
-    const current = check.amount ?? 0;
+  const addUsage = () => {
+    if (!entry.valid) return;
     // Keep the original so the progress bar shows how much has been used.
-    if (String(originalInput).trim() === "" && check.valid) setOriginalInput(String(current));
-    setAmount(String(Math.max(0, roundMoney(current - subtractValue))));
-    setSubtract("");
+    if (String(originalInput).trim() === "") setOriginalInput(String(left));
+    setUsage((list) => [...list, { id: uid(), amount: entry.amount, date: usageDate }]);
+    setAmount(String(Math.max(0, roundMoney(left - entry.amount))));
+    setUsageAmount("");
+  };
+
+  // Taking an entry out puts its amount back (it was logged by mistake).
+  const removeUsage = (id) => {
+    const gone = usage.find((u) => u.id === id);
+    if (!gone) return;
+    setUsage((list) => list.filter((u) => u.id !== id));
+    if (check.valid) setAmount(String(roundMoney(left + gone.amount)));
   };
 
   const submit = () => {
@@ -51,10 +56,10 @@ export function TempAccountModal({ initial, onSave, onClose, onDelete, onToggleS
       id: initial.id || uid(),
       name: name.trim(),
       type,
-      ...(type === "other" ? { direction } : {}),
       who: who.trim(),
       amount: check.amount,
       originalAmount: resolveOriginal(check.amount, check.original),
+      usage,
       dueDate: dueDate || null,
       ...(notes.trim() ? { notes: notes.trim() } : {}),
       settled,
@@ -90,16 +95,6 @@ export function TempAccountModal({ initial, onSave, onClose, onDelete, onToggleS
           <label>{copy.whoLabel} <span className="muted">· optional</span></label>
           <input className="input" placeholder={copy.whoPlaceholder} value={who} onChange={(e) => setWho(e.target.value)} />
         </div>
-        {type === "other" && (
-          <div className="form-group">
-            <label>This is</label>
-            <div className="seg" role="group" aria-label="Which way the money runs">
-              {DIRECTION_CHOICES.map((d) => (
-                <button key={d.value} type="button" className={`seg-btn tmp-type-btn ${direction === d.value ? "active" : ""}`} onClick={() => setDirection(d.value)}>{d.label}</button>
-              ))}
-            </div>
-          </div>
-        )}
         <div className="form-row">
           <div className="form-group">
             <label>{copy.amountLabel}</label>
@@ -111,15 +106,35 @@ export function TempAccountModal({ initial, onSave, onClose, onDelete, onToggleS
           </div>
         </div>
         {isEdit && (
-          <div className="form-group">
-            <label>{copy.recordLabel}</label>
-            <div className="tmp-subtract">
-              <input type="number" min="0" step="0.01" className="input mono" placeholder="0.00" aria-label={copy.recordLabel} value={subtract} onChange={(e) => setSubtract(e.target.value)} onWheel={blurOnWheel}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applySubtract(); } }} />
-              <button type="button" className="btn btn-ghost" disabled={subtractValue === null || !check.valid} onClick={applySubtract}><Minus size={14} /> {copy.recordButton}</button>
+          <>
+            <div className="form-group">
+              <label>{copy.usageTitle}</label>
+              {usage.length === 0 ? (
+                <div className="tmp-usage-empty muted">{copy.usageEmpty}</div>
+              ) : (
+                <ul className="tmp-usage-list" aria-label={copy.usageTitle}>
+                  {sortedUsage(usage).map((u) => (
+                    <li key={u.id} className="tmp-usage-row">
+                      <span className="tmp-usage-date muted">{u.date ? fmtDate(u.date) : "No date"}</span>
+                      <span className="tmp-usage-amount mono">−{fmt(u.amount)}</span>
+                      <button type="button" className="icon-btn" aria-label={`Remove ${fmt(u.amount)} from ${u.date ? fmtDate(u.date) : "no date"}`} onClick={() => removeUsage(u.id)}><X size={14} /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-            <div className="tool-note">Takes it off the amount above. Press Save to keep it.</div>
-          </div>
+            <div className="form-group">
+              <label>{copy.addLabel}</label>
+              <div className="tmp-usage-add">
+                <input type="number" min="0" step="0.01" className="input mono" placeholder="0.00" aria-label={`${copy.addLabel} amount`} value={usageAmount}
+                  onChange={(e) => setUsageAmount(e.target.value)} onWheel={blurOnWheel}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addUsage(); } }} />
+                <input type="date" className="input" aria-label={`${copy.addLabel} date`} value={usageDate} onChange={(e) => setUsageDate(e.target.value)} />
+                <button type="button" className="btn btn-ghost" disabled={!entry.valid} onClick={addUsage}><Plus size={14} /> {copy.addButton}</button>
+              </div>
+              {overLeft ? <div className="tool-note tone-rust">{entry.hint}</div> : <div className="tool-note">Takes it off the amount above. Press Save to keep it.</div>}
+            </div>
+          </>
         )}
         <div className="form-group">
           <label>Original amount <span className="muted">· optional</span></label>

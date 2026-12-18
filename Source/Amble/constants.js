@@ -1,5 +1,5 @@
 import {
-  LayoutDashboard, Receipt, Wallet, Target, PiggyBank, CreditCard, Landmark, Moon, Sun, ClipboardList, Repeat, Sliders, Database, Info, Activity, Monitor, Calculator, TrendingUp, ShieldCheck, TrendingDown, Percent, BarChart3, CalendarClock, FileText, Gift, HandCoins, Handshake, Shapes
+  LayoutDashboard, Receipt, Wallet, Target, PiggyBank, CreditCard, Landmark, Moon, Sun, ClipboardList, Repeat, Sliders, Database, Info, Activity, Monitor, Calculator, TrendingUp, ShieldCheck, TrendingDown, Percent, BarChart3, CalendarClock, FileText, Gift, HandCoins, Handshake
 } from "lucide-react";
 import { version as appVersion } from "../package.json";
 
@@ -63,14 +63,12 @@ export const TEMP_ACCOUNT_ICONS = {
   giftcard: Gift,
   owed: HandCoins,
   owe: Handshake,
-  other: Shapes,
 };
 
 export const TEMP_ACCOUNT_LABELS = {
   giftcard: "Gift card",
   owed: "Owed to me",
   owe: "I owe",
-  other: "Other",
 };
 
 // The colour each way the money runs gets, so a glance tells you which is which.

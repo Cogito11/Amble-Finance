@@ -9,7 +9,7 @@ subscription, or learning a complicated tool. Everything stays on your computer.
 ## What you can do
 
 - **See everything in one place.** Checking, savings, and credit card accounts, with your net worth worked out for you.
-- **Keep track of the loose ends.** Temporary accounts, below your real ones, hold gift cards, money you're owed, money you owe, and anything else that's easy to lose track of. They stay out of your net worth.
+- **Keep track of the loose ends.** Temporary accounts, below your real ones, hold gift cards, money you're owed, and money you owe, with a dated history of every use or payment. They stay out of your net worth.
 - **Log transactions fast.** Record income, expenses, and transfers, then search and filter your history.
 - **Budget with live gauges.** See how much you've spent in each category and how much is left.
 - **Plan around your paycheck.** Split a paycheck into categories and track your spending until the next one.
